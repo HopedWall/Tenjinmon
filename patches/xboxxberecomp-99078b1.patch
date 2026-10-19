@@ -189,10 +189,267 @@ index 7e6507d..c236b97 100644
      std::fwrite(line, 1, size_t(n), stderr);
  }
 diff --git a/runtime/gpu/d3d12.cpp b/runtime/gpu/d3d12.cpp
-index c410f12..66c17e7 100644
+index c410f12..4ee7bdf 100644
 --- a/runtime/gpu/d3d12.cpp
 +++ b/runtime/gpu/d3d12.cpp
-@@ -2251,6 +2251,37 @@ void D3D12Backend::CaptureDraw(const State& s, uint32_t prim, uint32_t count, co
+@@ -19,6 +19,8 @@
+ #include <cstring>
+ #include <deque>
+ #include <filesystem>
++#include <map>
++#include <memory>
+ #include <mutex>
+ #include <optional>
+ #include <unordered_map>
+@@ -70,6 +72,8 @@ struct Perf {
+     double sig = 0;
+     double texup = 0;
+     double compile = 0;
++    double pso = 0;
++    double texcreate = 0;
+     double clear = 0;
+     double copy = 0;
+     double present = 0;
+@@ -312,6 +316,131 @@ bool LatchCpuWrite(Target& t) {
+     return true;
+ }
+ 
++// Texture memory: textures are placed resources in large heaps, as creating a committed resource takes about 0.4 ms
++// and a title loading a new stage or character makes a hundred textures in one frame. A texture's range goes back to
++// its heap when the resource is destroyed (after the frames using it), through an object kept in its private data.
++class TextureHeaps : public std::enable_shared_from_this<TextureHeaps> {
++public:
++    static constexpr uint64_t kHeapSize = 64ull << 20;
++    explicit TextureHeaps(ID3D12Device* dev) : dev_(dev) {}
++    // a placed texture, null when it does not fit (the caller then makes a committed one)
++    ComPtr<ID3D12Resource> Create(D3D12_RESOURCE_DESC td, D3D12_RESOURCE_STATES state);
++
++private:
++    struct Heap {
++        ComPtr<ID3D12Heap> heap;
++        std::map<uint64_t, uint64_t> free;  // offset -> size
++    };
++    // returns the range to its heap when the last reference to the resource goes
++    class Range final : public IUnknown {
++    public:
++        Range(std::shared_ptr<TextureHeaps> owner, size_t heap, uint64_t off, uint64_t size)
++            : owner_(std::move(owner)), heap_(heap), off_(off), size_(size) {}
++        HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** out) override {
++            if (riid != __uuidof(IUnknown)) return *out = nullptr, E_NOINTERFACE;
++            AddRef();
++            *out = this;
++            return S_OK;
++        }
++        ULONG STDMETHODCALLTYPE AddRef() override { return ++refs_; }
++        ULONG STDMETHODCALLTYPE Release() override {
++            ULONG n = --refs_;
++            if (!n) {
++                owner_->Free(heap_, off_, size_);
++                delete this;
++            }
++            return n;
++        }
++
++    private:
++        std::atomic<ULONG> refs_{1};
++        std::shared_ptr<TextureHeaps> owner_;
++        size_t heap_;
++        uint64_t off_, size_;
++    };
++    bool Alloc(uint64_t size, uint64_t align, size_t& heap, uint64_t& off);
++    void Free(size_t heap, uint64_t off, uint64_t size);
++
++    ID3D12Device* dev_;
++    std::mutex lock_;
++    std::vector<Heap> heaps_;
++};
++
++// {6F2B8E1C-3A57-4D0B-9C1E-5B7A2D4E8F10}
++constexpr GUID kTextureRangeGuid = {0x6f2b8e1c, 0x3a57, 0x4d0b, {0x9c, 0x1e, 0x5b, 0x7a, 0x2d, 0x4e, 0x8f, 0x10}};
++
++bool TextureHeaps::Alloc(uint64_t size, uint64_t align, size_t& heap, uint64_t& off) {
++    std::lock_guard<std::mutex> lock(lock_);
++    for (int pass = 0; pass < 2; pass++) {
++        for (size_t h = 0; h < heaps_.size(); h++) {
++            auto& fr = heaps_[h].free;
++            for (auto it = fr.begin(); it != fr.end(); ++it) {
++                uint64_t start = (it->first + align - 1) & ~(align - 1), end = it->first + it->second;
++                if (start + size > end) continue;
++                uint64_t free_off = it->first;
++                fr.erase(it);
++                if (start > free_off) fr[free_off] = start - free_off;
++                if (end > start + size) fr[start + size] = end - start - size;
++                heap = h;
++                off = start;
++                return true;
++            }
++        }
++        if (pass) break;
++        // none fits: one more heap
++        D3D12_HEAP_DESC hd{};
++        hd.SizeInBytes = std::max(kHeapSize, (size + 0xFFFF) & ~0xFFFFull);
++        hd.Properties.Type = D3D12_HEAP_TYPE_DEFAULT;
++        hd.Alignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
++        hd.Flags = D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES;
++        Heap nh;
++        if (FAILED(dev_->CreateHeap(&hd, IID_PPV_ARGS(&nh.heap)))) return false;
++        nh.free[0] = hd.SizeInBytes;
++        heaps_.push_back(std::move(nh));
++    }
++    return false;
++}
++
++void TextureHeaps::Free(size_t heap, uint64_t off, uint64_t size) {
++    std::lock_guard<std::mutex> lock(lock_);
++    auto& fr = heaps_[heap].free;
++    auto it = fr.emplace(off, size).first;
++    // merge with the neighbours
++    if (auto next = std::next(it); next != fr.end() && it->first + it->second == next->first) {
++        it->second += next->second;
++        fr.erase(next);
++    }
++    if (it != fr.begin()) {
++        auto prev = std::prev(it);
++        if (prev->first + prev->second == it->first) {
++            prev->second += it->second;
++            fr.erase(it);
++        }
++    }
++}
++
++ComPtr<ID3D12Resource> TextureHeaps::Create(D3D12_RESOURCE_DESC td, D3D12_RESOURCE_STATES state) {
++    td.Alignment = D3D12_SMALL_RESOURCE_PLACEMENT_ALIGNMENT;
++    D3D12_RESOURCE_ALLOCATION_INFO info = dev_->GetResourceAllocationInfo(0, 1, &td);
++    if (info.Alignment != D3D12_SMALL_RESOURCE_PLACEMENT_ALIGNMENT) {
++        td.Alignment = 0;
++        info = dev_->GetResourceAllocationInfo(0, 1, &td);
++    }
++    if (info.SizeInBytes == UINT64_MAX) return nullptr;
++    size_t heap;
++    uint64_t off;
++    if (!Alloc(info.SizeInBytes, info.Alignment, heap, off)) return nullptr;
++    ComPtr<ID3D12Resource> res;
++    if (FAILED(dev_->CreatePlacedResource(heaps_[heap].heap.Get(), off, &td, state, nullptr, IID_PPV_ARGS(&res)))) {
++        Free(heap, off, info.SizeInBytes);
++        return nullptr;
++    }
++    auto* range = new Range(shared_from_this(), heap, off, info.SizeInBytes);
++    res->SetPrivateDataInterface(kTextureRangeGuid, range);  // the resource holds it now
++    range->Release();
++    return res;
++}
++
+ struct Tex {
+     ComPtr<ID3D12Resource> res;
+     TextureDesc d;
+@@ -633,6 +762,7 @@ private:
+ 
+     ComPtr<IDXGIFactory4> factory_;
+     ComPtr<ID3D12Device> dev_;
++    std::shared_ptr<TextureHeaps> tex_heaps_;
+     ComPtr<ID3D12CommandQueue> queue_;
+     ComPtr<IDXGISwapChain3> swap_;
+     ComPtr<ID3D12Resource> bb_[kFrames];
+@@ -655,6 +785,10 @@ private:
+     std::vector<uint32_t> free_dsv_;
+     ComPtr<ID3D12RootSignature> root_;
+     std::unordered_map<uint64_t, ComPtr<ID3DBlob>> blobs_;
++    // compiled shaders kept on disk across sessions: <data dir>/shadercache/shaders.bin, records of hash, size, code
++    std::unordered_map<uint64_t, std::vector<uint8_t>> disk_blobs_;
++    FILE* disk_cache_ = nullptr;
++    void OpenShaderCache();
+     std::unordered_map<uint64_t, uint64_t> shader_src_;  // vertex and pixel program keys to source hash
+     std::unordered_map<uint64_t, ComPtr<ID3D12PipelineState>> psos_;
+     std::unordered_map<uint64_t, uint32_t> samplers_;
+@@ -742,6 +876,7 @@ bool D3D12Backend::Init(uint32_t width, uint32_t height) {
+     CreateHeaps();
+     CreateBackBufferViews();
+     if (!CreateRootSignature()) return false;
++    OpenShaderCache();
+     CreateFrames();
+     CreateGammaLut();
+     ImGui_ImplDX12_Init(dev_.Get(), kFrames, DXGI_FORMAT_B8G8R8A8_UNORM, ui_heap_.Get(),
+@@ -1324,6 +1459,28 @@ void D3D12Backend::Blit(ID3D12Resource* src, DXGI_FORMAT fmt, const float uvrect
+     DrawFullScreen(EnsureBlitPipeline(o.rtv, o.over), cb.gpu, slot, si);
+ }
+ 
++// bump when the compiler options change: older cache entries are then never looked up
++constexpr char kShaderCacheVersion[] = "shadercache 1 O1";
++
++void D3D12Backend::OpenShaderCache() {
++    std::error_code ec;
++    auto dir = app::DataDir() / "shadercache";
++    std::filesystem::create_directories(dir, ec);
++    auto path = dir / "shaders.bin";
++    if (FILE* f = _wfopen(path.c_str(), L"rb")) {
++        uint64_t h;
++        uint32_t size;
++        while (fread(&h, 8, 1, f) == 1 && fread(&size, 4, 1, f) == 1 && size < (16u << 20)) {
++            std::vector<uint8_t> code(size);
++            if (fread(code.data(), 1, size, f) != size) break;  // a record cut short by a crash: the rest is lost
++            disk_blobs_[h] = std::move(code);
++        }
++        fclose(f);
++    }
++    disk_cache_ = _wfopen(path.c_str(), L"ab");
++    LOGI("d3d12: shader cache %s, %zu shaders", path.string().c_str(), disk_blobs_.size());
++}
++
+ ID3DBlob* D3D12Backend::Compile(const std::string& src, const char* entry, const char* profile, uint64_t& hash) {
+     // one source can hold several entry points
+     uint64_t profile_seed = Hash(profile, std::strlen(profile));
+@@ -1333,6 +1490,14 @@ ID3DBlob* D3D12Backend::Compile(const std::string& src, const char* entry, const
+     if (it != blobs_.end()) return it->second.Get();
+     ComPtr<ID3DBlob> code;
+     ComPtr<ID3DBlob> err;
++    static const uint64_t version_seed = Hash(kShaderCacheVersion, sizeof(kShaderCacheVersion));
++    uint64_t disk_key = Hash(&hash, sizeof(hash), version_seed);
++    if (auto d = disk_blobs_.find(disk_key); d != disk_blobs_.end() && SUCCEEDED(D3DCreateBlob(d->second.size(), &code))) {
++        std::memcpy(code->GetBufferPointer(), d->second.data(), d->second.size());
++        disk_blobs_.erase(d);
++        blobs_[hash] = code;
++        return code.Get();
++    }
+     PerfScope perf_compile{g_perf.compile};
+     g_perf.shaders++;
+     HRESULT hr = D3DCompile(src.data(), src.size(), nullptr, nullptr, nullptr, entry, profile,
+@@ -1344,6 +1509,13 @@ ID3DBlob* D3D12Backend::Compile(const std::string& src, const char* entry, const
+         return nullptr;
+     }
+     blobs_[hash] = code;
++    if (disk_cache_) {
++        uint32_t size = uint32_t(code->GetBufferSize());
++        fwrite(&disk_key, 8, 1, disk_cache_);
++        fwrite(&size, 4, 1, disk_cache_);
++        fwrite(code->GetBufferPointer(), 1, size, disk_cache_);
++        fflush(disk_cache_);
++    }
+     return code.Get();
+ }
+ 
+@@ -1555,6 +1727,7 @@ ID3D12PipelineState* D3D12Backend::EnsurePipeline(const PsoKey& k, ID3DBlob* vs,
+     if (k.topo == uint32_t(Topology::Points)) ExpandPoints(d);
+     ComPtr<ID3D12PipelineState> pso;
+     g_perf.psos++;
++    PerfScope perf_pso{g_perf.pso};
+     if (FAILED(dev_->CreateGraphicsPipelineState(&d, IID_PPV_ARGS(&pso)))) LOGE("d3d12: pipeline creation failed");
+     psos_[h] = pso;
+     return pso.Get();
+@@ -1629,8 +1802,11 @@ bool D3D12Backend::CreateTexture(Tex& tx, const TextureDesc& d, const FormatInfo
+     td.MipLevels = UINT16(tx.levels);
+     td.Format = tx.fmt;
+     td.SampleDesc.Count = 1;
+-    if (FAILED(dev_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &td, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+-                                             IID_PPV_ARGS(&tx.res)))) {
++    PerfScope perf_create{g_perf.texcreate};
++    if (!tex_heaps_) tex_heaps_ = std::make_shared<TextureHeaps>(dev_.Get());
++    tx.res = tex_heaps_->Create(td, D3D12_RESOURCE_STATE_COPY_DEST);
++    if (!tx.res && FAILED(dev_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &td, D3D12_RESOURCE_STATE_COPY_DEST,
++                                                        nullptr, IID_PPV_ARGS(&tx.res)))) {
+         textures_.erase(key);
+         return false;
+     }
+@@ -2251,6 +2427,37 @@ void D3D12Backend::CaptureDraw(const State& s, uint32_t prim, uint32_t count, co
              cap_i_++, s.rt.data, bound_ds_ ? s.zs.data : 0, prim, count, s.vs_handle, s.ps ? s.ps->handle : 0, k.blend,
              k.src, k.dst, k.zen, k.zfunc, k.zwrite, k.zbias, k.zslope, k.cull, k.wmask, c.pc[0][0], c.pc[0][1],
              c.pc[0][2], c.pc[0][3]);
@@ -230,7 +487,7 @@ index c410f12..66c17e7 100644
      CaptureTextures(s, stages);
  }
  
-@@ -2477,10 +2508,16 @@ void D3D12Backend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
+@@ -2477,10 +2684,16 @@ void D3D12Backend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
      DrawEnd draw_end{ext_};
      if (ext_) ext_->BeginDraw(s);
      Assembled& a = asm_;
@@ -249,7 +506,7 @@ index c410f12..66c17e7 100644
      if (ext_ && ext_->Bound(*this, s, bound_rt_, bound_ds_, a.pretransformed) && !BindTargets(s)) return;
  
      // vertex shader
-@@ -2491,18 +2528,27 @@ void D3D12Backend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
+@@ -2491,18 +2704,27 @@ void D3D12Backend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
  
      // stage textures, then the pixel shader made for them
      DrawTextures stages;
@@ -280,7 +537,7 @@ index c410f12..66c17e7 100644
      cl_->SetPipelineState(pso);
  
      // constants
-@@ -2571,8 +2617,8 @@ void D3D12Backend::Clear(const State& s, uint32_t count, const uint8_t* rects, u
+@@ -2571,8 +2793,8 @@ void D3D12Backend::Clear(const State& s, uint32_t count, const uint8_t* rects, u
      PerfScope perf_clear{g_perf.clear};
      if (cap_) {
          CapStep(s.rt);
@@ -291,7 +548,7 @@ index c410f12..66c17e7 100644
      }
      Target* rt = (flags & kClearTarget) ? EnsureTarget(s.rt, false) : nullptr;
      Target* ds = (flags & (kClearZ | kClearStencil)) ? EnsureTarget(s.zs, true) : nullptr;
-@@ -2806,7 +2852,7 @@ void D3D12Backend::StartCapture() {
+@@ -2806,7 +3028,7 @@ void D3D12Backend::StartCapture() {
      char stamp[32];
      snprintf(stamp, sizeof(stamp), "%02u%02u%02u", tm.wHour, tm.wMinute, tm.wSecond);
      std::error_code ec;
@@ -300,7 +557,60 @@ index c410f12..66c17e7 100644
      std::filesystem::create_directories(cap_dir_, ec);
      cap_ = _wfopen((cap_dir_ / "frame.txt").c_str(), L"w");
      cap_i_ = cap_rt_ = 0;
-@@ -3268,7 +3314,12 @@ void D3D12Backend::CapSave(Target& t, const char* name) {
+@@ -2929,6 +3151,52 @@ void LogPerf() {
+     static PerfClock::time_point perf_start = PerfClock::now();
+     static uint64_t perf_frames = 0;
+     perf_frames++;
++    {
++        // single frames over 25 ms, with the shader and pipeline work done in them
++        static PerfClock::time_point last = PerfClock::now();
++        static double last_compile = 0, last_pso = 0;
++        static uint64_t last_shaders = 0, last_psos = 0;
++        static double last_present = 0, last_wait = 0, last_draw = 0;
++        static Perf prev;
++        static uint64_t last_fence = 0, last_resource = 0;
++        uint64_t fence = g_perf_wait_kind_ns[2].load(), resource = g_perf_wait_kind_ns[1].load();
++        double ms = PerfMs(last);
++        last = PerfClock::now();
++        if (perf_frames == 1) prev = Perf{};
++        if (perf_frames == 1) last_compile = last_pso = last_present = last_wait = last_draw = 0, last_shaders = last_psos = last_fence = last_resource = 0;
++        // the guest threads' processor time in the frame (millions of cycles), to see which one held the core
++        static std::unordered_map<uint32_t, uint64_t> cycles;
++        std::string threads;
++        for (auto& t : kernel::Threads()) {
++            if (!t->host) continue;
++            ULONG64 c = 0;
++            QueryThreadCycleTime(static_cast<HANDLE>(t->host), &c);
++            uint64_t& last_c = cycles[t->id];
++            if (ms > 25.0 && c - last_c > 1000000) {
++                char b[48];
++                snprintf(b, sizeof(b), " %X(p%d):%.0f", t->id, t->priority, (c - last_c) / 1e6);
++                threads += b;
++            }
++            last_c = c;
++        }
++        if (ms > 25.0)
++            LOGI("perf: hitch %.1f ms (compile %.1f ms %llu shaders, pipelines %.1f ms %llu, draw %.1f, present %.1f "
++                 "[gpu wait %.1f], title waits: fence %.1f resource %.1f) Mcycles%s", ms,
++                 g_perf.compile - last_compile, (unsigned long long)(g_perf.shaders - last_shaders), g_perf.pso - last_pso,
++                 (unsigned long long)(g_perf.psos - last_psos), g_perf.draw - last_draw, g_perf.present - last_present,
++                 g_perf.wait - last_wait, (fence - last_fence) / 1e6, (resource - last_resource) / 1e6, threads.c_str());
++        if (ms > 25.0)
++            LOGI("perf: hitch draw parts: assemble %.1f bind %.1f check %.1f upload %.1f (%llu tex, %llu new tex, %llu "
++                 "new targets, %llu target uploads, creating %.1f), clear %.1f copy %.1f sync %.1f", g_perf.assemble - prev.assemble,
++                 g_perf.bind - prev.bind, g_perf.sig - prev.sig, g_perf.texup - prev.texup,
++                 (unsigned long long)(g_perf.texups - prev.texups), (unsigned long long)(g_perf.newtex - prev.newtex),
++                 (unsigned long long)(g_perf.targets - prev.targets), (unsigned long long)(g_perf.rtups - prev.rtups),
++                 g_perf.texcreate - prev.texcreate, g_perf.clear - prev.clear, g_perf.copy - prev.copy, g_perf.sync - prev.sync);
++        prev = g_perf;
++        last_present = g_perf.present, last_wait = g_perf.wait, last_draw = g_perf.draw, last_fence = fence,
++        last_resource = resource;
++        last_compile = g_perf.compile, last_pso = g_perf.pso, last_shaders = g_perf.shaders, last_psos = g_perf.psos;
++    }
+     double el = PerfMs(perf_start);
+     if (el >= 1000.0) {
+         Perf& p = g_perf;
+@@ -3268,7 +3536,12 @@ void D3D12Backend::CapSave(Target& t, const char* name) {
  // the frame moves to another target: save the one it leaves
  void D3D12Backend::CapStep(const Surface& rt) {
      uint32_t d = rt.header ? mem::VirtualFromPhysical(rt.data) : 0;
