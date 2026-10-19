@@ -42,8 +42,11 @@ public sealed class Settings
     // Advanced
     public string ExtraArguments { get; set; } = "";
     /// <summary>Diagnostics for bug reports: every log line, frame captures with F3.</summary>
-    public bool DebugLog { get; set; } = false;
+    public bool DebugLog { get; set; } = true;
     public bool FrameCaptures { get; set; } = false;
+
+    /// <summary>Bumped when a default changes for existing settings: 1 turned the detailed log on.</summary>
+    public int Version { get; set; } = 0;
 
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
@@ -51,18 +54,24 @@ public sealed class Settings
 
     public static Settings Load()
     {
+        Settings s = new();
         try
         {
             if (File.Exists(FilePath))
             {
-                return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath), JsonOptions) ?? new Settings();
+                s = JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath), JsonOptions) ?? new Settings();
             }
         }
         catch (Exception)
         {
             // A corrupt settings file falls back to the defaults.
         }
-        return new Settings();
+        if (s.Version < 1)
+        {
+            s.DebugLog = true;
+            s.Version = 1;
+        }
+        return s;
     }
 
     public void Save() => File.WriteAllText(FilePath, JsonSerializer.Serialize(this, JsonOptions));

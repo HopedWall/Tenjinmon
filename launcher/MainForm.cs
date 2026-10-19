@@ -74,7 +74,7 @@ public sealed class MainForm : Form
     private readonly CheckBox _backupSave = new() { Text = "Back up the save data before launching with cheats", AutoSize = true };
 
     // Advanced
-    private readonly CheckBox _debugLog = new() { Text = "Detailed log (for bug reports)", AutoSize = true };
+    private readonly CheckBox _debugLog = new() { Text = "Detailed log (for bug reports; the last 3 runs are kept in logs)", AutoSize = true };
     private readonly CheckBox _captures = new() { Text = "Frame captures: F3 saves the current frame (for bug reports)", AutoSize = true };
     private readonly TextBox _extraArgs = new() { Width = 460 };
     private readonly TextBox _commandPreview = new()

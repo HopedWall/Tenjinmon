@@ -160,10 +160,24 @@ index 4b494d0..8d8b270 100644
  }  // namespace
  
 diff --git a/runtime/core/log.cpp b/runtime/core/log.cpp
-index 7e6507d..c236b97 100644
+index 7e6507d..c397ee0 100644
 --- a/runtime/core/log.cpp
 +++ b/runtime/core/log.cpp
-@@ -51,8 +51,14 @@ void Init(const std::string& dir, const std::string& prefix, bool append) {
+@@ -35,6 +35,13 @@ void Init(const std::string& dir, const std::string& prefix, bool append) {
+     fs::create_directories(dir, ec);
+     if (!kVerbose) {
+         g_path = (fs::path(dir) / (prefix + ".log")).string();
++        // the last three runs are kept: <prefix>.log, <prefix>.1.log (the one before) and <prefix>.2.log
++        if (!append) {
++            auto older = [&](int n) { return fs::path(dir) / (prefix + "." + std::to_string(n) + ".log"); };
++            fs::remove(older(2), ec);
++            fs::rename(older(1), older(2), ec);
++            fs::rename(g_path, older(1), ec);
++        }
+         g_file = std::fopen(g_path.c_str(), append ? "a" : "w");
+         return;
+     }
+@@ -51,8 +58,14 @@ void Init(const std::string& dir, const std::string& prefix, bool append) {
  
  const std::string& Path() { return g_path; }
  
@@ -179,7 +193,7 @@ index 7e6507d..c236b97 100644
      char msg[4096];
      va_list ap;
      va_start(ap, fmt);
-@@ -68,7 +74,7 @@ void Write(Level lv, const char* fmt, ...) {
+@@ -68,7 +81,7 @@ void Write(Level lv, const char* fmt, ...) {
      n = std::min(n, int(sizeof(line)) - 1);
      if (g_file) {
          std::fwrite(line, 1, size_t(n), g_file);

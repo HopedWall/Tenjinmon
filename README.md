@@ -39,7 +39,8 @@ Tested with **Dead or Alive 3 (USA)**, title ID `54430001`, `default.xbe` SHA-1
 - **Cheats**: *Unlock Ein*, with an optional backup of the save data first. It sets the
   save's unlock flag (`0x488837`), the one the game sets when Hayate's ranking name is
   EIN; the game keeps it in the save from then on.
-- **Advanced**: detailed log and F3 frame captures for bug reports, extra options and the
+- **Advanced**: detailed log (on by default; `logs` keeps the last three runs as `doa3.log`,
+  `doa3.1.log` and `doa3.2.log`) and F3 frame captures for bug reports, extra options and the
   command line used.
 
 It writes the game's `settings.toml` into the data folder and starts `DOA3.exe` with
