@@ -1,5 +1,54 @@
+diff --git a/cmake/XbeRecomp.cmake b/cmake/XbeRecomp.cmake
+index a237161..3845161 100644
+--- a/cmake/XbeRecomp.cmake
++++ b/cmake/XbeRecomp.cmake
+@@ -84,7 +84,7 @@ function(add_xbe_image target xbe config partitions game_dir)
+     target_include_directories(${target} SYSTEM PRIVATE ${imgui_SOURCE_DIR})
+     target_compile_options(${target} PRIVATE -fno-strict-aliasing)
+     target_compile_definitions(${target} PRIVATE UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
+-    target_link_libraries(${target} PRIVATE tomlplusplus::tomlplusplus $<LINK_ONLY:SDL3::SDL3-static> d3d12 dxgi dxguid d3dcompiler xaudio2 ole32 windowscodecs dbghelp winmm dwmapi ws2_32)
++    target_link_libraries(${target} PRIVATE tomlplusplus::tomlplusplus $<LINK_ONLY:SDL3::SDL3-static> d3d12 dxgi dxguid d3dcompiler xaudio2 ole32 windowscodecs dbghelp winmm dwmapi ws2_32 shell32)
+     # lld keeps the recompiled weak functions overridable by the host ones
+     target_link_options(${target} PRIVATE -fuse-ld=lld -g)
+ endfunction()
+diff --git a/runtime/app/app.h b/runtime/app/app.h
+index d3519d5..5cc1196 100644
+--- a/runtime/app/app.h
++++ b/runtime/app/app.h
+@@ -41,6 +41,10 @@ float RenderScale(uint32_t guest_height);
+ bool Widescreen();
+ 
+ std::filesystem::path ExeDir();
++// Command line, for a launcher: --data_dir=<folder> holds the settings, the hard disk (saves), logs, captures and
++// crash dumps instead of the exe's folder; --game=<folder or disc image> is the game instead of an assets folder.
++std::wstring Arg(const wchar_t* name);  // the value of --name=value, empty without it
++std::filesystem::path DataDir();
+ // the game in assets (game_files.cpp): its folder and this executable's xbe, from the extracted files or a disc
+ // image (.iso), which it mounts as D:; false after telling the player what is missing
+ struct GameFiles {
+diff --git a/runtime/app/game_files.cpp b/runtime/app/game_files.cpp
+index 25774ca..2d3be83 100644
+--- a/runtime/app/game_files.cpp
++++ b/runtime/app/game_files.cpp
+@@ -65,7 +65,15 @@ bool FindGame(GameFiles& game) {
+     fs::path assets = FindAssets();
+     std::vector<fs::path> isos;
+     std::error_code ec;
+-    if (!assets.empty())
++    // a game chosen on the command line: a folder with the files, or one disc image
++    if (fs::path chosen = Arg(L"game"); !chosen.empty()) {
++        if (fs::is_regular_file(chosen, ec)) {
++            isos.push_back(chosen);
++            assets = chosen.parent_path();
++        } else {
++            assets = chosen;
++        }
++    } else if (!assets.empty())
+         for (auto& e : fs::directory_iterator(assets, ec)) {
+             std::wstring ext = e.path().extension().wstring();
+             std::transform(ext.begin(), ext.end(), ext.begin(), [](wchar_t c) { return wchar_t(std::towlower(c)); });
 diff --git a/runtime/app/main.cpp b/runtime/app/main.cpp
-index 201bcaa..1893938 100644
+index 201bcaa..065f9de 100644
 --- a/runtime/app/main.cpp
 +++ b/runtime/app/main.cpp
 @@ -1,4 +1,4 @@
@@ -8,7 +57,15 @@ index 201bcaa..1893938 100644
  #ifndef WIN32_LEAN_AND_MEAN
  #define WIN32_LEAN_AND_MEAN
  #endif
-@@ -14,6 +14,7 @@
+@@ -6,6 +6,7 @@
+ #define NOMINMAX
+ #endif
+ #include <windows.h>
++#include <shellapi.h>
+ #include <dbghelp.h>
+ #include <timeapi.h>
+ 
+@@ -14,6 +15,7 @@
  #include <csignal>
  #include <cwchar>
  #include <thread>
@@ -16,10 +73,57 @@ index 201bcaa..1893938 100644
  
  #include <imgui.h>
  #include <backends/imgui_impl_win32.h>
-@@ -265,6 +266,24 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
+@@ -49,7 +51,7 @@ LONG WINAPI WriteCrashDump(EXCEPTION_POINTERS* e) {
+         }
+         kernel::LogGuestStack(*t->ctx, 256);
+     }
+-    auto dir = ExeDir() / "CrashDumps";
++    auto dir = DataDir() / "CrashDumps";
+     CreateDirectoryW(dir.c_str(), nullptr);
+     SYSTEMTIME t;
+     GetLocalTime(&t);
+@@ -179,6 +181,27 @@ std::filesystem::path ExeDir() {
+     return std::filesystem::path(p).parent_path();
+ }
+ 
++std::wstring Arg(const wchar_t* name) {
++    int argc = 0;
++    wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
++    std::wstring prefix = std::wstring(L"--") + name + L"=", value;
++    for (int i = 1; argv && i < argc; i++)
++        if (std::wcsncmp(argv[i], prefix.c_str(), prefix.size()) == 0) value = argv[i] + prefix.size();
++    LocalFree(argv);
++    return value;
++}
++
++std::filesystem::path DataDir() {
++    static const std::filesystem::path dir = [] {
++        std::wstring v = Arg(L"data_dir");
++        if (v.empty()) return ExeDir();
++        std::error_code ec;
++        std::filesystem::create_directories(v, ec);
++        return std::filesystem::path(v);
++    }();
++    return dir;
++}
++
+ int Instance() {
+     static const int n = [] {
+         const wchar_t* p = std::wcsstr(GetCommandLineW(), L"--instance");
+@@ -224,7 +247,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
+     bool relaunched = std::wcsstr(GetCommandLineW(), L"--relaunched") != nullptr;
+     std::string log = app::kGame.log;
+     if (app::Instance() > 1) log += "-" + std::to_string(app::Instance());
+-    logx::Init((app::ExeDir() / "logs").string(), log, relaunched);
++    logx::Init((app::DataDir() / "logs").string(), log, relaunched);
+     app::Load();
+     if (app::kGame.init) app::kGame.init();
+     if (relaunched && !logx::kVerbose) LOGR("Relaunched: %s", IMAGE_XBE);
+@@ -265,7 +288,25 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
      std::wstring hdd = app::Instance() > 1 ? L"hdd" + std::to_wstring(app::Instance()) : L"hdd";
      if (app::Instance())
          SetWindowTextW(app::g_hwnd, (std::wstring(app::kGame.title) + L" [" + std::to_wstring(app::Instance()) + L"]").c_str());
+-    if (!kernel::Boot(std::move(game.xbe), IMAGE_XBE, game.dir.string(), (app::ExeDir() / hdd).string())) {
 +    // XBE_CAPTURE_AFTER=seconds[,seconds...]: F3 at those times after boot, for runs nobody watches
 +    if (const char* at = std::getenv("XBE_CAPTURE_AFTER")) {
 +        std::vector<double> times;
@@ -38,9 +142,23 @@ index 201bcaa..1893938 100644
 +            }
 +        }).detach();
 +    }
-     if (!kernel::Boot(std::move(game.xbe), IMAGE_XBE, game.dir.string(), (app::ExeDir() / hdd).string())) {
++    if (!kernel::Boot(std::move(game.xbe), IMAGE_XBE, game.dir.string(), (app::DataDir() / hdd).string())) {
          MessageBoxW(app::g_hwnd, L"The game failed to start, see the log in the logs folder.", app::kGame.short_title,
                      MB_ICONERROR);
+         return 1;
+diff --git a/runtime/app/settings.cpp b/runtime/app/settings.cpp
+index 4b494d0..8d8b270 100644
+--- a/runtime/app/settings.cpp
++++ b/runtime/app/settings.cpp
+@@ -23,7 +23,7 @@ namespace {
+ 
+ const char* kModes[] = {"fullscreen", "borderless", "windowed"};
+ 
+-std::filesystem::path File() { return ExeDir() / kGame.settings; }
++std::filesystem::path File() { return DataDir() / kGame.settings; }
+ 
+ }  // namespace
+ 
 diff --git a/runtime/core/log.cpp b/runtime/core/log.cpp
 index 7e6507d..c236b97 100644
 --- a/runtime/core/log.cpp
@@ -71,7 +189,7 @@ index 7e6507d..c236b97 100644
      std::fwrite(line, 1, size_t(n), stderr);
  }
 diff --git a/runtime/gpu/d3d12.cpp b/runtime/gpu/d3d12.cpp
-index c410f12..443204f 100644
+index c410f12..66c17e7 100644
 --- a/runtime/gpu/d3d12.cpp
 +++ b/runtime/gpu/d3d12.cpp
 @@ -2251,6 +2251,37 @@ void D3D12Backend::CaptureDraw(const State& s, uint32_t prim, uint32_t count, co
@@ -173,6 +291,15 @@ index c410f12..443204f 100644
      }
      Target* rt = (flags & kClearTarget) ? EnsureTarget(s.rt, false) : nullptr;
      Target* ds = (flags & (kClearZ | kClearStencil)) ? EnsureTarget(s.zs, true) : nullptr;
+@@ -2806,7 +2852,7 @@ void D3D12Backend::StartCapture() {
+     char stamp[32];
+     snprintf(stamp, sizeof(stamp), "%02u%02u%02u", tm.wHour, tm.wMinute, tm.wSecond);
+     std::error_code ec;
+-    cap_dir_ = std::filesystem::weakly_canonical(app::ExeDir() / diag::CaptureDir() / stamp, ec);
++    cap_dir_ = std::filesystem::weakly_canonical(app::DataDir() / diag::CaptureDir() / stamp, ec);
+     std::filesystem::create_directories(cap_dir_, ec);
+     cap_ = _wfopen((cap_dir_ / "frame.txt").c_str(), L"w");
+     cap_i_ = cap_rt_ = 0;
 @@ -3268,7 +3314,12 @@ void D3D12Backend::CapSave(Target& t, const char* name) {
  // the frame moves to another target: save the one it leaves
  void D3D12Backend::CapStep(const Surface& rt) {

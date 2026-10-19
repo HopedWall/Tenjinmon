@@ -23,6 +23,25 @@ kernel, Direct3D 8 on a Direct3D 12 renderer and DirectSound on XAudio2.
 Tested with **Dead or Alive 3 (USA)**, title ID `54430001`, `default.xbe` SHA-1
 `5dda6ba2714f377ba89f28d6828f75faace07038`.
 
+## Launcher
+
+`launcher/` is a small Windows launcher (`toolsuild_launcher.cmd` builds it into
+`build\launcher\Tenjinmon.exe`, it needs the .NET 9 SDK):
+
+- **Graphics**: display mode, resolution, internal resolution, frame rate, texture
+  filtering and VSync.
+- **Game**: the game (the disc image `.iso` itself or the folder with `default.xbe`), the
+  data folder (`Documents\Tenjinmon` by default: the game's settings, the saves in `hdd`,
+  logs and captures) and the game executable.
+- **Cheats**: *Unlock Ein*, with an optional backup of the save data first. It sets the
+  save's unlock flag (`0x488837`), the one the game sets when Hayate's ranking name is
+  EIN; the game keeps it in the save from then on.
+- **Advanced**: detailed log and F3 frame captures for bug reports, extra options and the
+  command line used.
+
+It writes the game's `settings.toml` into the data folder and starts `DOA3.exe` with
+`--data_dir=<folder>` and `--game=<disc image or folder>`.
+
 ## Building from source
 
 The recompiled code is not part of the repository: it is generated from your own copy of
@@ -53,7 +72,7 @@ the game during the build.
 | `tools/make_config.py` | Writes `config/game.toml` from an [XbSymbolDatabase](https://github.com/Cxbx-Reloaded/XbSymbolDatabase) scan of `default.xbe`; the SDK has no signatures for this early XDK. |
 | `patches/xboxxberecomp-99078b1.patch` | Changes to the SDK: XDK 3925 support (render state, texture stage state and texture op numbering, older D3D8 entry points, point sprites), XAPI fibers, kernel fixes, a single core scheduling mode and debugging aids. |
 | `src/common/game_info.cpp` | Game settings for the runtime; puts the game's threads on one host core with their priorities, which the CRI ADX middleware relies on. |
-| `src/game/hooks.cpp` | Game specific hooks: ADX error logging and the depth bias for planar shadows. |
+| `src/game/hooks.cpp` | Game specific hooks: ADX error logging, the depth bias for planar shadows and the Ein cheat. |
 
 The game uses XDK 3911 libraries (D3D8 3925, DSOUND 3936). Every layout value the runtime
 needs is listed, with the instruction that proves it, in the SDK patch's

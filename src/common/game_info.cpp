@@ -1,7 +1,12 @@
 #include <thread>
 
 #include "app/app.h"
+#include "common/cheats.h"
 #include "kernel/kernel.h"
+
+namespace cheats {
+bool unlock_ein = false;
+}  // namespace cheats
 
 namespace {
 // CRI ADX keeps its threads apart by priority on the console's one core (ADXM_Lock raises the caller's priority and
@@ -22,7 +27,7 @@ const app::GameInfo app::kGame = {
     .splash = L"splash",                  // optional splash.png or splash.bmp beside the exe
     .missing = L"Put the game in the assets folder: its disc image (.iso), or default.xbe with its folders beside it.",
     .images = {{"default.xbe", "DOA3"}},  // each recompiled xbe and its exe, for title launches
-    .options = {},                        // game settings kept in the settings file
+    .options = {{"cheat_unlock_ein", &cheats::unlock_ein, nullptr}},  // game settings kept in the settings file
     .load = nullptr,                      // reads more from the settings file's toml::table
     .save = nullptr,                      // writes more into it
     .init = Init,                         // after the settings load, before the window and boot

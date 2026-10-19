@@ -10,6 +10,7 @@
 #include <cstring>
 #include <string>
 
+#include "common/cheats.h"
 #include "xdk/hle.h"
 
 // CRI ADX error report (format, ...): formats the message into 0xC03220, then calls the title's error callback
@@ -32,4 +33,14 @@ X86_FUNC(sub_0004ED10) {
     kernel::CallGuest(ctx, kSetZBias, {kShadowZBias});
     __imp__sub_0004ED10(ctx, base);
     kernel::CallGuest(ctx, kSetZBias, {0});
+}
+
+// End of a frame (Present, 0x153EF0). The Ein cheat sets the save's unlock flag at 0x488837 every frame, so it holds
+// after the save is loaded; the game writes it into DOA3SAVE.DAT the next time it saves. The flag is the one
+// 0x84EF1 sets when Hayate's ranking name is EIN.
+X86_EXTERN_FUNC(__imp__sub_00153EF0);
+X86_FUNC(sub_00153EF0) {
+    constexpr uint32_t kEinUnlocked = 0x488837;
+    if (cheats::unlock_ein) *static_cast<uint8_t*>(kernel::HostPtr(kEinUnlocked)) = 1;
+    __imp__sub_00153EF0(ctx, base);
 }

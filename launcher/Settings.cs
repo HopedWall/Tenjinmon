@@ -1,0 +1,79 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+
+namespace Tenjinmon.Launcher;
+
+/// <summary>Launcher settings, stored as JSON in the launcher's data folder.</summary>
+public sealed class Settings
+{
+    // Graphics
+    /// <summary>display_mode: fullscreen, borderless or windowed.</summary>
+    public string DisplayMode { get; set; } = "borderless";
+    /// <summary>width and height: 0 is the desktop resolution.</summary>
+    public int Width { get; set; } = 0;
+    public int Height { get; set; } = 0;
+    /// <summary>render_percent: the internal resolution in percent of the output height.</summary>
+    public int RenderPercent { get; set; } = 100;
+    public bool VSync { get; set; } = true;
+    /// <summary>fps_cap: 0 is unlimited.</summary>
+    public int FpsCap { get; set; } = 60;
+    /// <summary>anisotropic_filtering: 0 as the game asks, otherwise 2 to 16.</summary>
+    public int Anisotropic { get; set; } = 0;
+
+    // Game
+    /// <summary>The game's settings, hard disk (saves), logs and captures; empty is Documents\Tenjinmon.</summary>
+    public string DataFolder { get; set; } = "";
+    /// <summary>The disc image (.iso) or the folder with default.xbe.</summary>
+    public string GameFolder { get; set; } = "";
+    public string GameExecutable { get; set; } = "";
+
+    // Cheats
+    public bool UnlockEin { get; set; } = false;
+    public bool BackupSaveBeforeCheats { get; set; } = true;
+
+    // Advanced
+    public string ExtraArguments { get; set; } = "";
+    /// <summary>Diagnostics for bug reports: every log line, frame captures with F3.</summary>
+    public bool DebugLog { get; set; } = false;
+    public bool FrameCaptures { get; set; } = false;
+
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+
+    public static string FilePath => Path.Combine(AppPaths.DataFolder, "settings.json");
+
+    public static Settings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+            {
+                return JsonSerializer.Deserialize<Settings>(File.ReadAllText(FilePath), JsonOptions) ?? new Settings();
+            }
+        }
+        catch (Exception)
+        {
+            // A corrupt settings file falls back to the defaults.
+        }
+        return new Settings();
+    }
+
+    public void Save() => File.WriteAllText(FilePath, JsonSerializer.Serialize(this, JsonOptions));
+
+    /// <summary>The game's settings.toml: what the runtime reads at start.</summary>
+    public string GameToml()
+    {
+        var text = new StringBuilder();
+        void Line(string key, string value) => text.Append(key).Append(" = ").Append(value).Append('\n');
+        Line("display_mode", $"'{DisplayMode}'");
+        Line("width", Width.ToString(CultureInfo.InvariantCulture));
+        Line("height", Height.ToString(CultureInfo.InvariantCulture));
+        Line("render_percent", RenderPercent.ToString(CultureInfo.InvariantCulture));
+        Line("fps_cap", FpsCap.ToString(CultureInfo.InvariantCulture));
+        Line("vsync", VSync ? "true" : "false");
+        Line("anisotropic_filtering", Anisotropic.ToString(CultureInfo.InvariantCulture));
+        Line("join_ip", "''");
+        Line("cheat_unlock_ein", UnlockEin ? "true" : "false");
+        return text.ToString();
+    }
+}

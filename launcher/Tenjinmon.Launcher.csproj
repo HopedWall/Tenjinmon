@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Tenjinmon</AssemblyName>
+    <RootNamespace>Tenjinmon.Launcher</RootNamespace>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>false</SelfContained>
+    <Product>Tenjinmon</Product>
+    <Version>0.1.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Description>Dead or Alive 3, now on PC</Description>
+  </PropertyGroup>
+
+  <!-- Release builds embed the game runtime: DOA3.exe and its files, no game data. -->
+  <ItemGroup Condition="'$(GameRuntimeZip)' != ''">
+    <EmbeddedResource Include="$(GameRuntimeZip)" LogicalName="game_runtime.zip" />
+  </ItemGroup>
+
+</Project>
