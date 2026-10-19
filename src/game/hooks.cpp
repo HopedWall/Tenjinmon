@@ -44,20 +44,3 @@ X86_FUNC(sub_00153EF0) {
     if (cheats::unlock_ein) *static_cast<uint8_t*>(kernel::HostPtr(kEinUnlocked)) = 1;
     __imp__sub_00153EF0(ctx, base);
 }
-
-// Frame wait (frames): the boot task yields to the next frames. Skipping the intro ends two of its loops early:
-// the copyright warning at 0x22330 (counter in esi counting up to frames per second * 30, 30 seconds) and the TECMO
-// logo at 0x833E0 (esi counting down from 168 frames), after which the opening movie starts as usual.
-namespace {
-constexpr uint32_t kFramesPerSecond = 0x2FD55C;  // byte
-constexpr uint32_t kWarningLoop = 0x22337, kLogoLoop = 0x83455;  // return addresses of their frame waits
-}  // namespace
-X86_EXTERN_FUNC(__imp__sub_0009E562);
-X86_FUNC(sub_0009E562) {
-    if (cheats::skip_intro) {
-        uint32_t from = *static_cast<uint32_t*>(kernel::HostPtr(ctx.esp));
-        if (from == kWarningLoop) ctx.esi = *static_cast<uint8_t*>(kernel::HostPtr(kFramesPerSecond)) * 30u + 1;
-        if (from == kLogoLoop) ctx.esi = 1;
-    }
-    __imp__sub_0009E562(ctx, base);
-}

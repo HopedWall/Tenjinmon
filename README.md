@@ -32,8 +32,7 @@ Tested with **Dead or Alive 3 (USA)**, title ID `54430001`, `default.xbe` SHA-1
   filtering and VSync.
 - **Game**: the game (the disc image `.iso` itself or the folder with `default.xbe`), the
   data folder (`Documents\Tenjinmon` by default: the game's settings, the saves in `hdd`,
-  logs and captures), the game executable, and *Skip the copyright warning and the TECMO
-  logo* (off by default) to start at the opening movie.
+  logs and captures) and the game executable.
 - **Controls**: controller remapping (each Xbox control can take another physical control)
   and keyboard / mouse button bindings with alternative keys; keyboard and mouse drive
   controller 1 while the game window has the focus.
@@ -77,7 +76,7 @@ the game during the build.
 | `patches/xboxxberecomp-99078b1.patch` | Changes to the SDK: XDK 3925 support (render state, texture stage state and texture op numbering, older D3D8 entry points, point sprites), XAPI fibers, kernel fixes, a single core scheduling mode and debugging aids. |
 | `src/common/game_info.cpp` | Game settings for the runtime; puts the game's threads on one host core with their priorities, which the CRI ADX middleware relies on. |
 | `src/common/controls.cpp` | Controller remapping and keyboard / mouse buttons from the `padbind_*` and `keybind_*` settings the launcher writes. |
-| `src/game/hooks.cpp` | Game specific hooks: ADX error logging, the depth bias for planar shadows, the intro skip and the Ein cheat. |
+| `src/game/hooks.cpp` | Game specific hooks: ADX error logging, the depth bias for planar shadows and the Ein cheat. |
 
 The game uses XDK 3911 libraries (D3D8 3925, DSOUND 3936). Every layout value the runtime
 needs is listed, with the instruction that proves it, in the SDK patch's
