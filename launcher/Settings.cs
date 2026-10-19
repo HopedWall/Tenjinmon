@@ -37,6 +37,10 @@ public sealed class Settings
 
     // Cheats
     public bool UnlockEin { get; set; } = false;
+    /// <summary>cheat_one_hit_ko: player 2 goes down in one hit (F5 toggles it in the game).</summary>
+    public bool OneHitKo { get; set; } = false;
+    /// <summary>cheat_full_health: player 1 keeps full health.</summary>
+    public bool FullHealth { get; set; } = false;
     public bool BackupSaveBeforeCheats { get; set; } = true;
 
     // Advanced
@@ -90,6 +94,8 @@ public sealed class Settings
         Line("anisotropic_filtering", Anisotropic.ToString(CultureInfo.InvariantCulture));
         Line("join_ip", "''");
         Line("cheat_unlock_ein", UnlockEin ? "true" : "false");
+        Line("cheat_one_hit_ko", OneHitKo ? "true" : "false");
+        Line("cheat_full_health", FullHealth ? "true" : "false");
         foreach (string line in ControlsPage.TomlLines(this)) text.Append(line).Append('\n');
         return text.ToString();
     }

@@ -71,6 +71,8 @@ public sealed class MainForm : Form
 
     // Cheats
     private readonly CheckBox _unlockEin = new() { Text = "Unlock Ein", AutoSize = true };
+    private readonly CheckBox _oneHitKo = new() { Text = "Opponent goes down in one hit (F5 toggles it while playing)", AutoSize = true };
+    private readonly CheckBox _fullHealth = new() { Text = "Player 1 always at full health", AutoSize = true };
     private readonly CheckBox _backupSave = new() { Text = "Back up the save data before launching with cheats", AutoSize = true };
 
     // Advanced
@@ -303,6 +305,12 @@ public sealed class MainForm : Form
         var openBackups = new LinkLabel { Text = "Open backup folder", AutoSize = true };
         openBackups.LinkClicked += (_, _) => OpenFolder(BackupRoot());
         AddRow(grid, null, openBackups);
+        AddRow(grid, null, _oneHitKo);
+        AddRow(grid, null, Note(
+            "Player 2 is always one hit from losing the round: the quick way to the final boss of Story " +
+            "mode. Press F5 in the game to turn it off (and on again), for example to fight the boss."));
+        AddRow(grid, null, _fullHealth);
+        AddRow(grid, null, Note("Player 1's health goes back to full after every hit."));
 
         page.Controls.Add(grid);
         return page;
@@ -358,6 +366,8 @@ public sealed class MainForm : Form
             _controls.LoadFrom(s);
 
             _unlockEin.Checked = s.UnlockEin;
+            _oneHitKo.Checked = s.OneHitKo;
+            _fullHealth.Checked = s.FullHealth;
             _backupSave.Checked = s.BackupSaveBeforeCheats;
 
             _debugLog.Checked = s.DebugLog;
@@ -388,6 +398,8 @@ public sealed class MainForm : Form
         _controls.SaveTo(s);
 
         s.UnlockEin = _unlockEin.Checked;
+        s.OneHitKo = _oneHitKo.Checked;
+        s.FullHealth = _fullHealth.Checked;
         s.BackupSaveBeforeCheats = _backupSave.Checked;
 
         s.DebugLog = _debugLog.Checked;

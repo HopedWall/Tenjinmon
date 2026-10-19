@@ -7,6 +7,8 @@
 
 namespace cheats {
 bool unlock_ein = false;
+bool one_hit_ko = false;
+bool full_health = false;
 }  // namespace cheats
 
 namespace {
@@ -28,7 +30,9 @@ const app::GameInfo app::kGame = {
     .splash = L"splash",                  // optional splash.png or splash.bmp beside the exe
     .missing = L"Put the game in the assets folder: its disc image (.iso), or default.xbe with its folders beside it.",
     .images = {{"default.xbe", "DOA3"}},  // each recompiled xbe and its exe, for title launches
-    .options = {{"cheat_unlock_ein", &cheats::unlock_ein, nullptr}},  // game settings kept in the settings file
+    .options = {{"cheat_unlock_ein", &cheats::unlock_ein, nullptr},
+                 {"cheat_one_hit_ko", &cheats::one_hit_ko, nullptr},
+                 {"cheat_full_health", &cheats::full_health, nullptr}},  // game settings kept in the settings file
     .load = controls::Load,                      // reads more from the settings file's toml::table
     .save = controls::Save,                      // writes more into it
     .init = Init,                         // after the settings load, before the window and boot

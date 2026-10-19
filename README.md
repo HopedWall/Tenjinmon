@@ -39,6 +39,9 @@ Tested with **Dead or Alive 3 (USA)**, title ID `54430001`, `default.xbe` SHA-1
 - **Cheats**: *Unlock Ein*, with an optional backup of the save data first. It sets the
   save's unlock flag (`0x488837`), the one the game sets when Hayate's ranking name is
   EIN; the game keeps it in the save from then on.
+  *Opponent goes down in one hit* keeps player 2's health at 1 (the quick way to the final
+  boss of Story mode; F5 toggles it while playing) and *Player 1 always at full health* restores
+  player 1's health after every hit. Player n's health is the int16 at `0x484C68 + n * 0x68`.
 - **Advanced**: detailed log (on by default; `logs` keeps the last three runs as `doa3.log`,
   `doa3.1.log` and `doa3.2.log`) and F3 frame captures for bug reports, extra options and the
   command line used.
@@ -77,7 +80,7 @@ the game during the build.
 | `patches/xboxxberecomp-99078b1.patch` | Changes to the SDK: XDK 3925 support (render state, texture stage state and texture op numbering, older D3D8 entry points, point sprites), XAPI fibers, kernel fixes, a single core scheduling mode and debugging aids. |
 | `src/common/game_info.cpp` | Game settings for the runtime; puts the game's threads on one host core with their priorities, which the CRI ADX middleware relies on. |
 | `src/common/controls.cpp` | Controller remapping and keyboard / mouse buttons from the `padbind_*` and `keybind_*` settings the launcher writes. |
-| `src/game/hooks.cpp` | Game specific hooks: ADX error logging, the depth bias for planar shadows and the Ein cheat. |
+| `src/game/hooks.cpp` | Game specific hooks: ADX error logging, the depth bias for planar shadows and the cheats. |
 
 The game uses XDK 3911 libraries (D3D8 3925, DSOUND 3936). Every layout value the runtime
 needs is listed, with the instruction that proves it, in the SDK patch's
