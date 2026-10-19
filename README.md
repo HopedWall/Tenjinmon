@@ -33,6 +33,9 @@ Tested with **Dead or Alive 3 (USA)**, title ID `54430001`, `default.xbe` SHA-1
 - **Game**: the game (the disc image `.iso` itself or the folder with `default.xbe`), the
   data folder (`Documents\Tenjinmon` by default: the game's settings, the saves in `hdd`,
   logs and captures) and the game executable.
+- **Controls**: controller remapping (each Xbox control can take another physical control)
+  and keyboard / mouse button bindings with alternative keys; keyboard and mouse drive
+  controller 1 while the game window has the focus.
 - **Cheats**: *Unlock Ein*, with an optional backup of the save data first. It sets the
   save's unlock flag (`0x488837`), the one the game sets when Hayate's ranking name is
   EIN; the game keeps it in the save from then on.
@@ -72,6 +75,7 @@ the game during the build.
 | `tools/make_config.py` | Writes `config/game.toml` from an [XbSymbolDatabase](https://github.com/Cxbx-Reloaded/XbSymbolDatabase) scan of `default.xbe`; the SDK has no signatures for this early XDK. |
 | `patches/xboxxberecomp-99078b1.patch` | Changes to the SDK: XDK 3925 support (render state, texture stage state and texture op numbering, older D3D8 entry points, point sprites), XAPI fibers, kernel fixes, a single core scheduling mode and debugging aids. |
 | `src/common/game_info.cpp` | Game settings for the runtime; puts the game's threads on one host core with their priorities, which the CRI ADX middleware relies on. |
+| `src/common/controls.cpp` | Controller remapping and keyboard / mouse buttons from the `padbind_*` and `keybind_*` settings the launcher writes. |
 | `src/game/hooks.cpp` | Game specific hooks: ADX error logging, the depth bias for planar shadows and the Ein cheat. |
 
 The game uses XDK 3911 libraries (D3D8 3925, DSOUND 3936). Every layout value the runtime

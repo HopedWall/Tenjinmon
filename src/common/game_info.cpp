@@ -2,6 +2,7 @@
 
 #include "app/app.h"
 #include "common/cheats.h"
+#include "common/controls.h"
 #include "kernel/kernel.h"
 
 namespace cheats {
@@ -28,13 +29,13 @@ const app::GameInfo app::kGame = {
     .missing = L"Put the game in the assets folder: its disc image (.iso), or default.xbe with its folders beside it.",
     .images = {{"default.xbe", "DOA3"}},  // each recompiled xbe and its exe, for title launches
     .options = {{"cheat_unlock_ein", &cheats::unlock_ein, nullptr}},  // game settings kept in the settings file
-    .load = nullptr,                      // reads more from the settings file's toml::table
-    .save = nullptr,                      // writes more into it
+    .load = controls::Load,                      // reads more from the settings file's toml::table
+    .save = controls::Save,                      // writes more into it
     .init = Init,                         // after the settings load, before the window and boot
     .loaded = nullptr,                    // image in memory, before its entry point runs
     .window = nullptr,                    // the game window is up
     .message = nullptr,                   // window messages first; true takes one
     .ui = nullptr,                        // ImGui drawing each frame
-    .pad = nullptr,                       // changes a polled pad
+    .pad = controls::Pad,                       // changes a polled pad
     .rumble = nullptr,                    // changes a rumble before it is set
 };

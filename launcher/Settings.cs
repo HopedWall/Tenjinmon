@@ -28,6 +28,13 @@ public sealed class Settings
     public string GameFolder { get; set; } = "";
     public string GameExecutable { get; set; } = "";
 
+    // Controls
+    public bool KeyboardControls { get; set; } = true;
+    /// <summary>padbind_* option -> physical controller control; only non-default entries.</summary>
+    public Dictionary<string, string> PadBinds { get; set; } = new();
+    /// <summary>keybind_* option -> key(s); only non-default entries.</summary>
+    public Dictionary<string, string> KeyBinds { get; set; } = new();
+
     // Cheats
     public bool UnlockEin { get; set; } = false;
     public bool BackupSaveBeforeCheats { get; set; } = true;
@@ -74,6 +81,7 @@ public sealed class Settings
         Line("anisotropic_filtering", Anisotropic.ToString(CultureInfo.InvariantCulture));
         Line("join_ip", "''");
         Line("cheat_unlock_ein", UnlockEin ? "true" : "false");
+        foreach (string line in ControlsPage.TomlLines(this)) text.Append(line).Append('\n');
         return text.ToString();
     }
 }

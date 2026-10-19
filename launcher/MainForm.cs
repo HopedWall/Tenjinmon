@@ -66,6 +66,9 @@ public sealed class MainForm : Form
     private readonly TextBox _gameFolder = new() { Width = 280 };
     private readonly TextBox _gameExe = new() { Width = 280 };
 
+    // Controls
+    private readonly ControlsPage _controls = new();
+
     // Cheats
     private readonly CheckBox _unlockEin = new() { Text = "Unlock Ein", AutoSize = true };
     private readonly CheckBox _backupSave = new() { Text = "Back up the save data before launching with cheats", AutoSize = true };
@@ -89,23 +92,25 @@ public sealed class MainForm : Form
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(560, 480);
+        ClientSize = new Size(560, 540);
         Font = new Font("Segoe UI", 9f);
 
-        var tabs = new TabControl { Location = new Point(10, 10), Size = new Size(540, 415) };
+        var tabs = new TabControl { Location = new Point(10, 10), Size = new Size(540, 475) };
         tabs.TabPages.Add(BuildGraphicsTab());
         tabs.TabPages.Add(BuildGameTab());
+        tabs.TabPages.Add(_controls);
         tabs.TabPages.Add(BuildCheatsTab());
         tabs.TabPages.Add(BuildAdvancedTab());
         tabs.SelectedIndexChanged += (_, _) => UpdatePreview();
+        _controls.Changed += (_, _) => UpdatePreview();
         Controls.Add(tabs);
 
-        var play = new Button { Text = "Play", Size = new Size(110, 32), Location = new Point(440, 438) };
+        var play = new Button { Text = "Play", Size = new Size(110, 32), Location = new Point(440, 498) };
         play.Font = new Font(Font, FontStyle.Bold);
         play.Click += (_, _) => Launch();
-        var save = new Button { Text = "Save settings", Size = new Size(110, 32), Location = new Point(320, 438) };
+        var save = new Button { Text = "Save settings", Size = new Size(110, 32), Location = new Point(320, 498) };
         save.Click += (_, _) => { ReadControls(); TrySave(); };
-        var reset = new Button { Text = "Defaults", Size = new Size(90, 32), Location = new Point(10, 438) };
+        var reset = new Button { Text = "Defaults", Size = new Size(90, 32), Location = new Point(10, 498) };
         reset.Click += (_, _) => ResetDefaults();
         Controls.AddRange(new Control[] { play, save, reset });
         AcceptButton = play;
@@ -350,6 +355,7 @@ public sealed class MainForm : Form
             _dataFolder.Text = s.DataFolder;
             _gameFolder.Text = s.GameFolder;
             _gameExe.Text = s.GameExecutable;
+            _controls.LoadFrom(s);
 
             _unlockEin.Checked = s.UnlockEin;
             _backupSave.Checked = s.BackupSaveBeforeCheats;
@@ -379,6 +385,7 @@ public sealed class MainForm : Form
         s.DataFolder = _dataFolder.Text.Trim();
         s.GameFolder = _gameFolder.Text.Trim();
         s.GameExecutable = _gameExe.Text.Trim();
+        _controls.SaveTo(s);
 
         s.UnlockEin = _unlockEin.Checked;
         s.BackupSaveBeforeCheats = _backupSave.Checked;
@@ -392,8 +399,12 @@ public sealed class MainForm : Form
     {
         ReadControls();
         var s = _settings;
-        // The paths are kept.
-        LoadControls(new Settings { DataFolder = s.DataFolder, GameFolder = s.GameFolder, GameExecutable = s.GameExecutable });
+        // The paths and the controls (they have their own reset) are kept.
+        LoadControls(new Settings
+        {
+            DataFolder = s.DataFolder, GameFolder = s.GameFolder, GameExecutable = s.GameExecutable,
+            KeyboardControls = s.KeyboardControls, PadBinds = new(s.PadBinds), KeyBinds = new(s.KeyBinds),
+        });
     }
 
     private void TrySave()
