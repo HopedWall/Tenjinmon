@@ -1,0 +1,90 @@
+# Tenjinmon
+
+**Dead or Alive 3, now on PC.**
+
+Tenjinmon is a native Windows port of the original Xbox version of *Dead or Alive 3*
+(Tecmo / Team Ninja, 2001), built with **static recompilation**: the game's x86 code is
+translated ahead of time into C++ and compiled for x86-64. It runs on top of the
+[Xbox XBE Recomp](https://github.com/TGP482/XboxXBERecomp) SDK, which provides the Xbox
+kernel, Direct3D 8 on a Direct3D 12 renderer and DirectSound on XAudio2.
+
+> [!IMPORTANT]
+> Neither this repository nor the releases contain any **game data**. You need your own
+> copy of the game (the files of the original Xbox disc).
+
+## Status
+
+- Boots, shows the legal screens and runs the attract mode demo fights in every stage
+  tested so far, mostly at 60 FPS.
+- Snow (point sprites), planar shadows and environment mapped surfaces render like on the
+  console.
+- Audio, menus and full matches with a controller still need testing.
+
+Tested with **Dead or Alive 3 (USA)**, title ID `54430001`, `default.xbe` SHA-1
+`5dda6ba2714f377ba89f28d6828f75faace07038`.
+
+## Building from source
+
+The recompiled code is not part of the repository: it is generated from your own copy of
+the game during the build.
+
+### Requirements
+
+- Windows 10/11 x64 and a Direct3D 12 GPU.
+- [Git](https://git-scm.com/download/win) and [Python 3.10+](https://www.python.org/downloads/)
+  (the `py` launcher is used by the tools).
+- **Visual Studio 2022** with **Desktop development with C++**, **C++ Clang tools for
+  Windows** and **C++ CMake tools for Windows**. A standalone LLVM in
+  `C:\Program Files\LLVM` is used when present.
+
+### Setup
+
+1. Put the game files in the `assets` folder: `default.xbe` with the `.afs` and `.sfd`
+   files beside it.
+2. Run `build.bat`. The first build clones and patches the SDK
+   (`tools\setup_sdk.cmd`), recompiles `default.xbe` and builds
+   `out\build\release\DOA3.exe`.
+
+### How the port is put together
+
+| Path | What it is |
+|---|---|
+| `config/game.toml` | Recompiler input: code sections and the addresses of the XDK functions and data the runtime replaces. |
+| `tools/make_config.py` | Writes `config/game.toml` from an [XbSymbolDatabase](https://github.com/Cxbx-Reloaded/XbSymbolDatabase) scan of `default.xbe`; the SDK has no signatures for this early XDK. |
+| `patches/xboxxberecomp-99078b1.patch` | Changes to the SDK: XDK 3925 support (render state, texture stage state and texture op numbering, older D3D8 entry points, point sprites), XAPI fibers, kernel fixes, a single core scheduling mode and debugging aids. |
+| `src/common/game_info.cpp` | Game settings for the runtime; puts the game's threads on one host core with their priorities, which the CRI ADX middleware relies on. |
+| `src/game/hooks.cpp` | Game specific hooks: ADX error logging and the depth bias for planar shadows. |
+
+The game uses XDK 3911 libraries (D3D8 3925, DSOUND 3936). Every layout value the runtime
+needs is listed, with the instruction that proves it, in the SDK patch's
+`xdk/3925/layout.toml`.
+
+### Debugging
+
+| Variable / tool | Effect |
+|---|---|
+| `XBE_LOG=1` | A release build writes every log line, flushed, and logs the guest thread stacks every 10 seconds. |
+| `XBE_CAPTURE_DIR=captures` | F3 saves the current frame: every draw with its state, the targets, textures and shaders. |
+| `XBE_CAPTURE_AFTER=s,s,...` | Captures frames at those times after boot. |
+| `XBE_CAPTURE_STEPS=n` | Also saves the render target every n draws of a captured frame. |
+| `XBE_LOG_IO=1` | Logs every file read and write. |
+| `XBE_PERF=1` | Frame timing once a second. |
+| `tools\run.ps1` | Runs the game for a while with logging, optionally capturing frames, and prints the end of the log. |
+| `tools\play_capture.cmd` | Plays with F3 captures enabled. |
+| `tools\xbedis.py` | Disassembles functions of `default.xbe`. |
+
+## Credits
+
+- [Xbox XBE Recomp](https://github.com/TGP482/XboxXBERecomp), the recompiler and runtime
+  this port is built on.
+- [XbSymbolDatabase](https://github.com/Cxbx-Reloaded/XbSymbolDatabase), used to locate the
+  XDK functions in `default.xbe`.
+- [xemu](https://github.com/xemu-project/xemu) and
+  [Cxbx-Reloaded](https://github.com/Cxbx-Reloaded/Cxbx-Reloaded) as references for the
+  console's behaviour. This project does not use any emulator code.
+
+## License
+
+The code in this repository is released under the BSD 3-Clause license (see `LICENSE`).
+The SDK and its dependencies keep their own licenses (`THIRD_PARTY.txt` in the SDK).
+*Dead or Alive* is a trademark of Koei Tecmo; this project is not affiliated with it.

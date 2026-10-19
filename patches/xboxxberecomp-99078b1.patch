@@ -1,0 +1,1034 @@
+diff --git a/runtime/app/main.cpp b/runtime/app/main.cpp
+index 201bcaa..1893938 100644
+--- a/runtime/app/main.cpp
++++ b/runtime/app/main.cpp
+@@ -1,4 +1,4 @@
+-// the host: window, message loop, crash dumps; the game is described by app::kGame
++﻿// the host: window, message loop, crash dumps; the game is described by app::kGame
+ #ifndef WIN32_LEAN_AND_MEAN
+ #define WIN32_LEAN_AND_MEAN
+ #endif
+@@ -14,6 +14,7 @@
+ #include <csignal>
+ #include <cwchar>
+ #include <thread>
++#include <vector>
+ 
+ #include <imgui.h>
+ #include <backends/imgui_impl_win32.h>
+@@ -265,6 +266,24 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
+     std::wstring hdd = app::Instance() > 1 ? L"hdd" + std::to_wstring(app::Instance()) : L"hdd";
+     if (app::Instance())
+         SetWindowTextW(app::g_hwnd, (std::wstring(app::kGame.title) + L" [" + std::to_wstring(app::Instance()) + L"]").c_str());
++    // XBE_CAPTURE_AFTER=seconds[,seconds...]: F3 at those times after boot, for runs nobody watches
++    if (const char* at = std::getenv("XBE_CAPTURE_AFTER")) {
++        std::vector<double> times;
++        for (const char* p = at; *p;) {
++            char* end = nullptr;
++            double t = std::strtod(p, &end);
++            if (end == p) break;
++            times.push_back(t);
++            p = *end ? end + 1 : end;
++        }
++        std::thread([times] {
++            auto start = std::chrono::steady_clock::now();
++            for (double t : times) {
++                std::this_thread::sleep_until(start + std::chrono::duration<double>(t));
++                app::DumpThreads();
++            }
++        }).detach();
++    }
+     if (!kernel::Boot(std::move(game.xbe), IMAGE_XBE, game.dir.string(), (app::ExeDir() / hdd).string())) {
+         MessageBoxW(app::g_hwnd, L"The game failed to start, see the log in the logs folder.", app::kGame.short_title,
+                     MB_ICONERROR);
+diff --git a/runtime/core/log.cpp b/runtime/core/log.cpp
+index 7e6507d..c236b97 100644
+--- a/runtime/core/log.cpp
++++ b/runtime/core/log.cpp
+@@ -51,8 +51,14 @@ void Init(const std::string& dir, const std::string& prefix, bool append) {
+ 
+ const std::string& Path() { return g_path; }
+ 
++// XBE_LOG set: a release build writes every line too, each flushed, for following a run that may be killed
++static bool Traced() {
++    static const bool on = std::getenv("XBE_LOG") != nullptr;
++    return on;
++}
++
+ void Write(Level lv, const char* fmt, ...) {
+-    if (!kVerbose && lv < Level::Error) return;
++    if (!kVerbose && !Traced() && lv < Level::Error) return;
+     char msg[4096];
+     va_list ap;
+     va_start(ap, fmt);
+@@ -68,7 +74,7 @@ void Write(Level lv, const char* fmt, ...) {
+     n = std::min(n, int(sizeof(line)) - 1);
+     if (g_file) {
+         std::fwrite(line, 1, size_t(n), g_file);
+-        if (lv >= Level::Warn) std::fflush(g_file);
++        if (lv >= Level::Warn || Traced()) std::fflush(g_file);
+     }
+     std::fwrite(line, 1, size_t(n), stderr);
+ }
+diff --git a/runtime/gpu/d3d12.cpp b/runtime/gpu/d3d12.cpp
+index c410f12..443204f 100644
+--- a/runtime/gpu/d3d12.cpp
++++ b/runtime/gpu/d3d12.cpp
+@@ -2251,6 +2251,37 @@ void D3D12Backend::CaptureDraw(const State& s, uint32_t prim, uint32_t count, co
+             cap_i_++, s.rt.data, bound_ds_ ? s.zs.data : 0, prim, count, s.vs_handle, s.ps ? s.ps->handle : 0, k.blend,
+             k.src, k.dst, k.zen, k.zfunc, k.zwrite, k.zbias, k.zslope, k.cull, k.wmask, c.pc[0][0], c.pc[0][1],
+             c.pc[0][2], c.pc[0][3]);
++    // stage 0 combiner states: color op arg1 arg2, alpha op arg1 arg2
++    fprintf(cap_, " tss0 %X %X %X %X %X %X", s.tss[0][kTssColorOp], s.tss[0][kTssColorArg1], s.tss[0][kTssColorArg2],
++            s.tss[0][kTssAlphaOp], s.tss[0][kTssAlphaArg1], s.tss[0][kTssAlphaArg2]);
++    for (int st = 1; st < 3; st++)
++        if (s.tss[st][kTssColorOp] > 1)
++            fprintf(cap_, " tss%d %X %X %X %X %X %X tci %X", st, s.tss[st][kTssColorOp], s.tss[st][kTssColorArg1],
++                    s.tss[st][kTssColorArg2], s.tss[st][kTssAlphaOp], s.tss[st][kTssAlphaArg1], s.tss[st][kTssAlphaArg2],
++                    s.tss[st][kTssTexCoordIndex]);
++    if (k.sten)
++        fprintf(cap_, " stencil f%X ref %X m%X wm%X ops %X %X %X", k.sfunc, SimpleState(s, kMStencilRef) & 0xFF, k.smask,
++                k.swmask, k.sfail, k.szfail, k.spass);
++    fprintf(cap_, " atest %X %X", SimpleState(s, kMAlphaTestEnable), SimpleState(s, kMAlphaFunc));
++    fprintf(cap_, " tfactor %08X cullmode %X front %X", s.rs[kRsTextureFactor], s.rs[kRsCullMode], s.rs[kRsFrontFace]);
++    fprintf(cap_, " zenable %X vpz %.5f %.5f proj %.6f %.6f %.6f", s.rs[kRsZEnable], s.viewport.min_z, s.viewport.max_z,
++            s.transforms[3][10], s.transforms[3][14], s.transforms[3][11]);
++    // positions that are not finite or far out, in the raw vertex data of register 0
++    if (asm_.vertices.empty() && !asm_.pretransformed) {
++        const VertexElement& e = asm_.elements[0];
++        const VertexBuffer& b = asm_.buffers[e.buffer];
++        uint32_t bad = 0, n = 0;
++        for (uint32_t off = e.offset; b.src && b.stride && off + 12 <= b.bytes; off += b.stride, n++) {
++            float f[3];
++            std::memcpy(f, b.src + off, 12);
++            for (float v : f)
++                if (!std::isfinite(v) || std::fabs(v) > 1e5f) {
++                    bad++;
++                    break;
++                }
++        }
++        fprintf(cap_, " pos %u/%u bad", bad, n);
++    }
+     CaptureTextures(s, stages);
+ }
+ 
+@@ -2477,10 +2508,16 @@ void D3D12Backend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
+     DrawEnd draw_end{ext_};
+     if (ext_) ext_->BeginDraw(s);
+     Assembled& a = asm_;
+-    if (!AssembleDraw(s, prim, start, count, indices, a)) return;
++    if (!AssembleDraw(s, prim, start, count, indices, a)) {
++        LOG_FIRST(16, "d3d12: draw dropped, no vertices assembled (prim %u count %u vs %08X)", prim, count, s.vs_handle);
++        return;
++    }
+     // past the ring every upload is a buffer of its own: seconds lost on a frame that draws a whole level once
+     if (CurrentFrame().used > kUploadSize - kUploadReserve) Submit(true);
+-    if (!BindTargets(s)) return;
++    if (!BindTargets(s)) {
++        LOG_FIRST(16, "d3d12: draw dropped, targets not bound (rt %08X ds %08X)", s.rt.header, s.zs.header);
++        return;
++    }
+     if (ext_ && ext_->Bound(*this, s, bound_rt_, bound_ds_, a.pretransformed) && !BindTargets(s)) return;
+ 
+     // vertex shader
+@@ -2491,18 +2528,27 @@ void D3D12Backend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
+ 
+     // stage textures, then the pixel shader made for them
+     DrawTextures stages;
+-    if (!BindStageTexturesAndTargets(s, stages)) return;
++    if (!BindStageTexturesAndTargets(s, stages)) {
++        LOG_FIRST(16, "d3d12: draw dropped, stage textures not bound");
++        return;
++    }
+     PixelKey pk = MakePixelKey(s, stages.info);
+     pk.quad = sh.quad;
+     sh.pkey = Hash(&pk, sizeof(pk));
+     EnsurePixelShader(pk, sh);
+-    if (!sh.vs_code || !sh.ps_code) return;
++    if (!sh.vs_code || !sh.ps_code) {
++        LOG_FIRST(16, "d3d12: draw dropped, no shader code (vs %d ps %d, vs handle %08X)", sh.vs_code != nullptr, sh.ps_code != nullptr, s.vs_handle);
++        return;
++    }
+ 
+     // pipeline
+     PsoKey k;
+     BuildPipelineKey(s, a, sh.vh, sh.ph, k);
+     ID3D12PipelineState* pso = EnsurePipeline(k, sh.vs_code, sh.ps_code);
+-    if (!pso) return;
++    if (!pso) {
++        LOG_FIRST(16, "d3d12: draw dropped, no pipeline");
++        return;
++    }
+     cl_->SetPipelineState(pso);
+ 
+     // constants
+@@ -2571,8 +2617,8 @@ void D3D12Backend::Clear(const State& s, uint32_t count, const uint8_t* rects, u
+     PerfScope perf_clear{g_perf.clear};
+     if (cap_) {
+         CapStep(s.rt);
+-        fprintf(cap_, "%04u clear rt %08X ds %08X flags %X color %08X z %.3f\n", cap_i_++, s.rt.data, s.zs.data, flags,
+-                color, z);
++        fprintf(cap_, "%04u clear rt %08X ds %08X flags %X color %08X z %.3f stencil %X\n", cap_i_++, s.rt.data, s.zs.data, flags,
++                color, z, stencil);
+     }
+     Target* rt = (flags & kClearTarget) ? EnsureTarget(s.rt, false) : nullptr;
+     Target* ds = (flags & (kClearZ | kClearStencil)) ? EnsureTarget(s.zs, true) : nullptr;
+@@ -3268,7 +3314,12 @@ void D3D12Backend::CapSave(Target& t, const char* name) {
+ // the frame moves to another target: save the one it leaves
+ void D3D12Backend::CapStep(const Surface& rt) {
+     uint32_t d = rt.header ? mem::VirtualFromPhysical(rt.data) : 0;
+-    if (d == cap_rt_) return;
++    // XBE_CAPTURE_STEPS=n: the target before every nth draw too, to see which draw changed what
++    static const uint32_t steps = [] {
++        const char* v = std::getenv("XBE_CAPTURE_STEPS");
++        return v ? uint32_t(std::max(1, std::atoi(v))) : 0u;
++    }();
++    if (d == cap_rt_ && !(steps && cap_i_ % steps == 0)) return;
+     auto it = targets_.find(TargetMapKey(cap_rt_, false));
+     if (cap_rt_ && it != targets_.end()) {
+         char name[32];
+diff --git a/runtime/kernel/files.cpp b/runtime/kernel/files.cpp
+index e34ffbb..6eca1ad 100644
+--- a/runtime/kernel/files.cpp
++++ b/runtime/kernel/files.cpp
+@@ -488,6 +488,9 @@ static uint32_t Transfer(const Args& a, bool write, uint32_t pages) {
+         if (done < chunk) break;
+     }
+     f->pos = pos + n;
++    if (std::getenv("XBE_LOG_IO"))
++        LOGI("%s %s at %llX, %X of %X bytes, event %X apc %X", write ? "write" : "read", f->xbox.c_str(),
++             (unsigned long long)pos, n, len, event, apc);
+     if (write && n < len) return Finish(*f, 0xC000007F, n, event, apc, apc_ctx, iosb);  // disk full
+     if (!write && len && !n) return Finish(*f, kEndOfFile, 0, event, apc, apc_ctx, iosb);
+     return Finish(*f, kSuccess, n, event, apc, apc_ctx, iosb);
+@@ -534,6 +537,10 @@ KERNEL_EXPORT(211, NtQueryInformationFile, 5) {
+             else FillNetworkInfo(out, f->host);
+             IoStatus(iosb, kSuccess, 0x38);
+             return kSuccess;
++        case 6:  // FileInternalInformation: an index number unique per file, as GetFileInformationByHandle reports
++            W64(out, std::hash<std::string>()(f->xbox));
++            IoStatus(iosb, kSuccess, 8);
++            return kSuccess;
+         case 22:  // FileModeInformation
+         case 16:
+             IoStatus(iosb, kSuccess, 4);
+@@ -587,21 +594,25 @@ KERNEL_EXPORT(226, NtSetInformationFile, 5) {
+     return kSuccess;
+ }
+ 
++constexpr uint64_t kVolumeUnits = 0x30000, kVolumeFreeUnits = 0x20000;
++
+ KERNEL_EXPORT(218, NtQueryVolumeInformationFile, 5) {
+     uint32_t iosb = a[1], out = a[2], len = a[3], cls = a[4];
+     std::memset(HostPtr(out), 0, len);
+     switch (cls) {
+-        case 3:  // FileFsSizeInformation: 16 GiB total, 8 GiB free in 16 KiB units
+-            W64(out, 0x100000);
+-            W64(out + 8, 0x80000);
++        // sizes in 16 KiB units, under 4 GiB like the console's data partition: titles that keep the free bytes in 32
++        // bits (Dead or Alive 3) see none of 8 GiB
++        case 3:  // FileFsSizeInformation: 3 GiB total, 2 GiB free
++            W64(out, kVolumeUnits);
++            W64(out + 8, kVolumeFreeUnits);
+             W32(out + 0x10, 32);
+             W32(out + 0x14, 512);
+             IoStatus(iosb, kSuccess, 0x18);
+             return kSuccess;
+         case 7:  // FileFsFullSizeInformation
+-            W64(out, 0x100000);
+-            W64(out + 8, 0x80000);
+-            W64(out + 0x10, 0x80000);
++            W64(out, kVolumeUnits);
++            W64(out + 8, kVolumeFreeUnits);
++            W64(out + 0x10, kVolumeFreeUnits);
+             W32(out + 0x18, 32);
+             W32(out + 0x1C, 512);
+             IoStatus(iosb, kSuccess, 0x20);
+diff --git a/runtime/kernel/kernel.h b/runtime/kernel/kernel.h
+index 6e12a39..1a469da 100644
+--- a/runtime/kernel/kernel.h
++++ b/runtime/kernel/kernel.h
+@@ -156,6 +156,7 @@ struct Thread : Object {
+     std::deque<std::array<uint32_t, 4>> apcs;  // routine, arg1, arg2, arg3
+     std::condition_variable resume_cv;
+     X86Context* ctx = nullptr;
++    void* host = nullptr;  // the host thread's handle in single core mode
+     Thread() : Object(ObjType::Thread) {}
+ };
+ using ThreadRef = std::shared_ptr<Thread>;
+@@ -177,6 +178,11 @@ void SuspendPoint();           // blocks the current thread while it is suspende
+ bool RunApcs(Thread& t);
+ void QueueApc(Thread& t, uint32_t routine, uint32_t a1, uint32_t a2, uint32_t a3);
+ std::vector<ThreadRef> Threads();
++// Single core mode, for titles that keep their threads apart by priority as the console's one core allows (CRI ADX
++// does): every guest thread runs on host core `core` at the host priority its guest priority maps to, without dynamic
++// boosts. -1 (the default) leaves the host scheduler alone; call before boot.
++void SetGuestCore(int core);
++void ApplyPriority(Thread& t);
+ 
+ // files
+ void MountDefaults(const std::string& game_dir, const std::string& data_dir);
+diff --git a/runtime/kernel/threads.cpp b/runtime/kernel/threads.cpp
+index 56fadb8..a51fbcc 100644
+--- a/runtime/kernel/threads.cpp
++++ b/runtime/kernel/threads.cpp
+@@ -1,8 +1,11 @@
+ #include <algorithm>
++#include <atomic>
+ #include <chrono>
+ #include <cstdio>
+ #include <cstdlib>
+ #include <memory>
++#include <mutex>
++#include <thread>
+ 
+ #include "kernel/kernel.h"
+ 
+@@ -123,6 +126,39 @@ void Spawn(std::function<void()> fn) {
+ 
+ }  // namespace
+ 
++namespace {
++std::atomic<int> g_guest_core{-1};
++
++// binds the calling host thread, running guest thread t, to the guest core
++void BindHostThread(Thread& t) {
++#ifdef _WIN32
++    if (g_guest_core < 0) return;
++    HANDLE h = nullptr;
++    ::DuplicateHandle(::GetCurrentProcess(), ::GetCurrentThread(), ::GetCurrentProcess(), &h, 0, FALSE, DUPLICATE_SAME_ACCESS);
++    t.host = h;
++    ::SetThreadAffinityMask(h, DWORD_PTR(1) << g_guest_core);
++    ::SetThreadPriorityBoost(h, TRUE);
++    ApplyPriority(t);
++#else
++    (void)t;
++#endif
++}
++}  // namespace
++
++void SetGuestCore(int core) { g_guest_core = core; }
++
++// the console's base priorities: -2 to 2 around normal, 15 time critical and -15 idle saturate
++void ApplyPriority(Thread& t) {
++#ifdef _WIN32
++    if (g_guest_core < 0 || !t.host) return;
++    int p = t.priority;
++    int w = p >= 15 ? THREAD_PRIORITY_TIME_CRITICAL : p <= -15 ? THREAD_PRIORITY_IDLE : std::clamp(p, -2, 2);
++    ::SetThreadPriority(static_cast<HANDLE>(t.host), w);
++#else
++    (void)t;
++#endif
++}
++
+ Thread* Current() { return t_current.get(); }
+ ThreadRef CurrentRef() { return t_current; }
+ X86Context& CurrentContext() { return *t_current->ctx; }
+@@ -150,10 +186,30 @@ ThreadRef CreateThread(uint32_t stack_size, uint32_t tls_size, uint32_t system_r
+     return t;
+ }
+ 
++// XBE_LOG set: every 10 s the registers and the code addresses on each guest thread's stack, for finding a hang
++static void StartWatchdog() {
++    static std::once_flag once;
++    if (!std::getenv("XBE_LOG")) return;
++    std::call_once(once, [] {
++        std::thread([] {
++            for (;;) {
++                std::this_thread::sleep_for(std::chrono::seconds(10));
++                for (auto& t : Threads())
++                    if (t->ctx) {
++                        LOGI("watchdog: thread %X", t->id);
++                        LogGuestStack(*t->ctx, 48);
++                    }
++            }
++        }).detach();
++    });
++}
++
+ void StartThread(ThreadRef t) {
++    StartWatchdog();
+     Register(t);
+     Spawn([t] {
+         t_current = t;
++        BindHostThread(*t);
+         char name[32];
+         std::snprintf(name, sizeof(name), "guest %X", t->id);
+         NameHostThread(name);
+diff --git a/runtime/kernel/xboxkrnl.cpp b/runtime/kernel/xboxkrnl.cpp
+index bec6e36..127129b 100644
+--- a/runtime/kernel/xboxkrnl.cpp
++++ b/runtime/kernel/xboxkrnl.cpp
+@@ -868,6 +868,7 @@ KERNEL_EXPORT(148, KeSetPriorityThread, 2) {
+     if (!t) return 0;
+     int old = t->priority;
+     t->priority = int32_t(a[1]);
++    ApplyPriority(*t);
+     return uint32_t(old);
+ }
+ KERNEL_EXPORT(124, KeQueryBasePriorityThread, 1) {
+@@ -882,6 +883,7 @@ KERNEL_EXPORT(143, KeSetBasePriorityThread, 2) {
+     auto& t = static_cast<Thread&>(*o);
+     int old = t.priority;
+     t.priority = int32_t(a[1]);
++    ApplyPriority(t);
+     return uint32_t(old);
+ }
+ 
+@@ -986,8 +988,8 @@ KERNEL_EXPORT(269, RtlCompareMemoryUlong, 3) {
+     return n;
+ }
+ 
+-KERNEL_EXPORT(301, RtlNtStatusToDosError, 1) {
+-    switch (a[0]) {
++static uint32_t DosError(uint32_t status) {
++    switch (status) {
+         case kSuccess: return 0;
+         case kPending: return 997;
+         case kTimeout: return 1460;
+@@ -1010,9 +1012,19 @@ KERNEL_EXPORT(301, RtlNtStatusToDosError, 1) {
+         case kNotADirectory: return 267;
+         case 0xC000007F: return 112;  // disk full
+         case kDeviceNotConnected: return 1167;
+-        default: return (a[0] & 0xC0000000) ? 317 : 0;
++        default: return (status & 0xC0000000) ? 317 : 0;
+     }
+ }
++KERNEL_EXPORT(301, RtlNtStatusToDosError, 1) { return DosError(a[0]); }
++
++// NtUserIoApcDispatcher(context, iosb, reserved): the APC routine XAPI gives file I/O with a completion routine, which
++// is the context; it gets the Win32 error, the byte count and the OVERLAPPED the IO_STATUS_BLOCK starts
++KERNEL_EXPORT(232, NtUserIoApcDispatcher, 3) {
++    uint32_t routine = a[0], iosb = a[1], status = R32(iosb);
++    uint32_t error = (status & 0xC0000000) == 0xC0000000 ? DosError(status) : 0;
++    CallGuest(ctx, routine, {error, R32(iosb + 4), iosb});
++    return 0;
++}
+ 
+ // exceptions, debug, shutdown
+ 
+diff --git a/runtime/xdk/d3d8.cpp b/runtime/xdk/d3d8.cpp
+index cb38363..2efd5f9 100644
+--- a/runtime/xdk/d3d8.cpp
++++ b/runtime/xdk/d3d8.cpp
+@@ -159,11 +159,67 @@ uint32_t NewSurface(uint32_t w, uint32_t h, uint32_t fmt, uint32_t bpp) {
+     return hdr;
+ }
+ 
++// The renderer numbers render states as XDK 5849 does. Older libraries have fewer of them: XDK 3925 lacks
++// SwapFilter, PresentationInterval and the unused deferred states, MultiSampleMode replaces MultiSampleType and it
++// has no MultiSampleRenderTargetMode or SampleAlpha. ImageRs gives the image's number of a 5849 state, kNoRs when the
++// image has none; SdkRs the reverse.
++constexpr uint32_t kNoRs = 0xFFFFFFFF;
++#if defined(XDK_RenderStates) && XDK_RenderStates == 3925
++constexpr uint32_t kImageRsDeferredFirst = 82, kImageRsMax = 144;
++constexpr uint32_t ImageRs(uint32_t rs) {
++    if (rs < gpu::kRsDeferredFirst) return rs < kImageRsDeferredFirst ? rs : kNoRs;
++    if (rs < 126) return rs - 10;
++    if (rs < gpu::kRsComplexFirst) return kNoRs;
++    if (rs < gpu::kRsMultiSampleMode) return rs - 20;
++    if (rs == gpu::kRsMultiSampleMode) return 134;  // MultiSampleType
++    if (rs == gpu::kRsShadowFunc || rs == gpu::kRsLineWidth) return rs - 21;
++    if (rs >= gpu::kRsDxt1NoiseEnable && rs < gpu::kRsMax) return rs - 22;
++    return kNoRs;
++}
++constexpr uint32_t SdkRs(uint32_t rs) {
++    if (rs < kImageRsDeferredFirst) return rs;
++    if (rs < 116) return rs + 10;
++    if (rs < 134) return rs + 20;
++    if (rs == 134) return gpu::kRsMultiSampleMode;
++    if (rs < 137) return rs + 21;
++    if (rs < kImageRsMax) return rs + 22;
++    return kNoRs;
++}
++#else
++constexpr uint32_t kImageRsDeferredFirst = gpu::kRsDeferredFirst, kImageRsMax = gpu::kRsMax;
++constexpr uint32_t ImageRs(uint32_t rs) { return rs; }
++constexpr uint32_t SdkRs(uint32_t rs) { return rs; }
++#endif
++
++// Texture stage states the same way: XDK 3925 puts the combiner states first, ColorOp to TextureTransformFlags at 0-9
++// (5849's 12-21), then AddressU to AlphaKill at 10-21 (5849's 0-11); BumpEnvMat00 on are the same.
++#if defined(XDK_TextureStates) && XDK_TextureStates == 3925
++constexpr uint32_t ImageTss(uint32_t t) { return t < 12 ? t + 10 : t < gpu::kTssBumpEnvMat00 ? t - 12 : t; }
++constexpr uint32_t SdkTss(uint32_t t) { return t < 10 ? t + 12 : t < gpu::kTssBumpEnvMat00 ? t - 10 : t; }
++// and its D3DTOP values are the PC's: BLENDTEXTUREALPHA 13, BLENDFACTORALPHA 14, BLENDTEXTUREALPHAPM 15,
++// BLENDCURRENTALPHA 16, BUMPENVMAP 22, BUMPENVMAPLUMINANCE 23, DOTPRODUCT3 24, MULTIPLYADD 25, LERP 26 (the combiner
++// setup's switch 0x1BCC57 passes TEXTURE for 13, TFACTOR for 14 and CURRENT for 16 to its blend helper 0x1BC760)
++constexpr uint32_t SdkTop(uint32_t op) {
++    constexpr uint8_t map[27] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 13, 17, 18, 19, 20, 21, 25, 26, 22, 23, 24};
++    return op < 27 ? map[op] : op;
++}
++#else
++constexpr uint32_t SdkTop(uint32_t op) { return op; }
++constexpr uint32_t ImageTss(uint32_t t) { return t; }
++constexpr uint32_t SdkTss(uint32_t t) { return t; }
++#endif
++
+ void SyncDeferred() {
+     // deferred states live in the title's memory, the inline SetRenderState and SetTextureStageState write them
+-    for (uint32_t i = gpu::kRsDeferredFirst; i < gpu::kRsComplexFirst; i++) g_state.rs[i] = R32(kRenderState + i * 4);
++    for (uint32_t i = gpu::kRsDeferredFirst; i < gpu::kRsComplexFirst; i++)
++        if (uint32_t r = ImageRs(i); r != kNoRs) g_state.rs[i] = R32(kRenderState + r * 4);
+     for (int s = 0; s < 4; s++)
+-        for (uint32_t i = 0; i < gpu::kTssBumpEnvMat00; i++) g_state.tss[s][i] = R32(kTextureState + (s * kStageStates + i) * 4);
++        for (uint32_t i = 0; i < gpu::kTssBumpEnvMat00; i++)
++            g_state.tss[s][i] = R32(kTextureState + (s * kStageStates + ImageTss(i)) * 4);
++    for (int s = 0; s < 4; s++) {
++        g_state.tss[s][gpu::kTssColorOp] = SdkTop(g_state.tss[s][gpu::kTssColorOp]);
++        g_state.tss[s][gpu::kTssAlphaOp] = SdkTop(g_state.tss[s][gpu::kTssAlphaOp]);
++    }
+ }
+ 
+ float ZScale(const gpu::Surface& zs) {
+@@ -196,7 +252,7 @@ void UpdateViewportConstants() {
+ 
+ void SetComplex(uint32_t rs, uint32_t v) {
+     g_state.rs[rs] = v;
+-    W32(kRenderState + rs * 4, v);
++    if (uint32_t r = ImageRs(rs); r != kNoRs) W32(kRenderState + r * 4, v);
+ }
+ 
+ // The library's default render and texture stage states; its pushes land in the scratch buffer
+@@ -225,11 +281,17 @@ void VerticalBlank(X86Context& ctx) {
+         ObjectRef event = FromPointer(kDevice + XDK_CDevice_VBlankEvent);
+         SetEvent(*event);
+         if (uint32_t callback = Dev(XDK_CDevice_VBlankCallback)) {
++#if defined(XDK_VBlankCallback_Count)
++            // older libraries pass the blank count itself
++            (void)info;
++            CallGuest(ctx, callback, {count});
++#else
+             // blank count, swaps shown, 1 when this blank showed one
+             W32(info, count);
+             W32(info + 4, swaps);
+             W32(info + 8, swaps != shown);
+             CallGuest(ctx, callback, {info});
++#endif
+         }
+         shown = swaps;
+         // the title clears the event in its own memory before a wait, which the host object does not see
+@@ -256,8 +318,7 @@ HLE_STDCALL(Direct3D_CreateDevice, 6) {
+     XDK_REQUIRE("d3d", XDK_KEY(CDevice_Push), XDK_KEY(CDevice_PushThreshold), XDK_KEY(CDevice_BaseVertex),
+                 XDK_KEY(CDevice_IndexBuffer), XDK_KEY(CDevice_ZScale), XDK_KEY(CDevice_SuperSampleX),
+                 XDK_KEY(CDevice_SuperSampleY), XDK_KEY(CDevice_Transforms), XDK_KEY(CDevice_Textures),
+-                XDK_KEY(CDevice_RenderTarget), XDK_KEY(CDevice_Depth), XDK_KEY(CDevice_BackBuffer),
+-                XDK_KEY(CDevice_FrontBuffer), XDK_KEY(CDevice_SwapCount), XDK_KEY(CDevice_Size),
++                XDK_KEY(CDevice_RenderTarget), XDK_KEY(CDevice_Depth), XDK_KEY(CDevice_SwapCount), XDK_KEY(CDevice_Size),
+                 XDK_KEY(DirtyFlags_Texture), XDK_KEY(TextureState_Stage), XDK_KEY(Stream_Size),
+                 XDK_KEY(Stream_Stride), XDK_KEY(Stream_Buffer));
+     std::lock_guard<std::recursive_mutex> lock(g_lock);
+@@ -289,8 +350,9 @@ HLE_STDCALL(Direct3D_CreateDevice, 6) {
+     g_state.viewport = {0, 0, w, h, 0.0f, 1.0f};
+     SetDev(kDevRenderTarget, g_buffers[1]);
+     SetDev(kDevDepth, g_depth);
+-    SetDev(kDevBackBuffer, g_buffers[1]);
+-    SetDev(kDevFrontBuffer, g_buffers[1]);
++    // older libraries keep the buffers inside the device and have no pointers to them
++    if (kDevBackBuffer != xdk::kUnknown) SetDev(kDevBackBuffer, g_buffers[1]);
++    if (kDevFrontBuffer != xdk::kUnknown) SetDev(kDevFrontBuffer, g_buffers[1]);
+     float one = 1.0f, zs = g_depth && (R32(g_depth + 12) >> 8 & 0xFF) == 0x30 ? 65535.0f : 16777215.0f;
+     std::memcpy(HostPtr(kDevice + kDevSuperX), &one, 4);
+     std::memcpy(HostPtr(kDevice + kDevSuperY), &one, 4);
+@@ -486,7 +548,63 @@ namespace {
+ std::atomic<uint32_t> g_presents{0};
+ }  // namespace
+ 
+-HLE_STDCALL(D3DDevice_Swap, 1) {
++namespace {
++uint32_t Swap();
++}  // namespace
++
++HLE_STDCALL(D3DDevice_Swap, 1) { return Swap(); }
++
++// XDK 3925 entry points with their older signatures
++
++#if defined(HAS_D3DDevice_Present) && HAS_D3DDevice_Present
++// Present(source rect, dest rect, window, dirty region): Swap before there was Swap
++HLE_STDCALL(D3DDevice_Present, 4) {
++    Swap();
++    return 0;
++}
++#endif
++
++#if defined(HAS_D3DDevice_GetBackBuffer) && HAS_D3DDevice_GetBackBuffer
++// GetBackBuffer(index, type, surface out): -1 is the front buffer
++HLE_STDCALL(D3DDevice_GetBackBuffer, 3) {
++    int32_t i = int32_t(a[0]);
++    uint32_t s = i < 0 ? g_buffers[0] : g_buffers[std::min<uint32_t>(uint32_t(i) + 1, g_buffer_count - 1)];
++    W32(s, R32(s) + 1);
++    W32(a[2], s);
++    return 0;
++}
++#endif
++
++#if defined(HAS_D3DDevice_GetRenderTarget) && HAS_D3DDevice_GetRenderTarget
++HLE_STDCALL(D3DDevice_GetRenderTarget, 1) {
++    uint32_t s = Dev(kDevRenderTarget);
++    if (s) W32(s, R32(s) + 1);
++    W32(a[0], s);
++    return 0;
++}
++#endif
++
++#if defined(HAS_D3DDevice_GetDepthStencilSurface) && HAS_D3DDevice_GetDepthStencilSurface
++HLE_STDCALL(D3DDevice_GetDepthStencilSurface, 1) {
++    uint32_t s = Dev(kDevDepth);
++    if (s) W32(s, R32(s) + 1);
++    W32(a[0], s);
++    return s ? 0 : 0x88760866;  // D3DERR_NOTFOUND
++}
++#endif
++
++#if defined(HAS_D3DDevice_SetVertexShaderConstant) && HAS_D3DDevice_SetVertexShaderConstant
++// SetVertexShaderConstant(register, data, count of 4 float registers), registers numbered from -96
++HLE_STDCALL(D3DDevice_SetVertexShaderConstant, 3) {
++    int32_t reg = int32_t(a[0]) + 96;
++    for (uint32_t i = 0; i < a[2]; i++)
++        if (reg + int32_t(i) >= 0 && reg + int32_t(i) < 192) std::memcpy(g_state.vsc[reg + i].data(), HostPtr(a[1] + i * 16), 16);
++    return 0;
++}
++#endif
++
++namespace {
++uint32_t Swap() {
+     app::SplashFirstFrame();
+     // handed over from the previous instance: the window opens on the second frame, the first picture with
+     // anything drawn over it right after
+@@ -525,6 +643,7 @@ HLE_STDCALL(D3DDevice_Swap, 1) {
+     SetDev(kDevSwapCount, n);
+     return n;
+ }
++}  // namespace
+ 
+ HLE_STDCALL(D3DDevice_Clear, 6) {
+     std::lock_guard<std::recursive_mutex> lock(g_lock);
+@@ -572,12 +691,12 @@ HLE_FASTCALL(D3DDevice_SetRenderState_Simple, 0) {
+ 
+ HLE_STDCALL(D3DDevice_SetRenderStateNotInline, 2) {
+     uint32_t rs = a[0], v = a[1];
+-    if (rs < gpu::kRsDeferredFirst) {
++    if (rs < kImageRsDeferredFirst) {
+         uint32_t method = R32(kSimpleEncode + rs * 4) & 0x1FFC;
+         g_state.simple[method >> 2] = v;
+         W32(kRenderState + rs * 4, v);  // titles read their states back from the library's table
+-    } else if (rs < gpu::kRsMax) {
+-        SetComplex(rs, v);
++    } else if (uint32_t s = SdkRs(rs); s < gpu::kRsMax) {
++        SetComplex(s, v);
+     }
+     return 0;
+ }
+@@ -637,7 +756,8 @@ HLE_STDCALL(D3DDevice_SetTextureState_ColorKeyColor, 2) {
+ HLE_STDCALL(D3DDevice_SetTextureStageStateNotInline, 3) {
+     uint32_t stage = a[0] & 3, type = a[1], v = a[2];
+     if (type < gpu::kTssCount) {
+-        g_state.tss[stage][type] = v;
++        uint32_t t = SdkTss(type);
++        g_state.tss[stage][t] = t == gpu::kTssColorOp || t == gpu::kTssAlphaOp ? SdkTop(v) : v;
+         W32(kTextureState + (stage * kStageStates + type) * 4, v);
+     }
+     return 0;
+@@ -803,6 +923,8 @@ HLE_STDCALL(D3DDevice_SetVertexShader, 1) {
+     std::lock_guard<std::recursive_mutex> lock(g_lock);
+     uint32_t h = a[0];
+     g_state.vs_handle = h;
++    // GetVertexShader and the state blocks read it back
++    if (XDK_CDevice_VertexShaderHandle != xdk::kUnknown) SetDev(XDK_CDevice_VertexShaderHandle, h);
+     g_state.vs = nullptr;
+     if (h & 1) {
+         auto it = g_vs.find(h);
+@@ -876,6 +998,8 @@ HLE_STDCALL(D3DDevice_DeletePixelShader, 1) {
+ 
+ HLE_STDCALL(D3DDevice_SetPixelShader, 1) {
+     std::lock_guard<std::recursive_mutex> lock(g_lock);
++    // GetPixelShader and the state blocks read it back
++    if (XDK_CDevice_PixelShader != xdk::kUnknown) SetDev(XDK_CDevice_PixelShader, a[0]);
+     g_state.ps = nullptr;
+     if (!a[0]) return 0;
+     auto it = g_ps.find(a[0]);
+@@ -929,10 +1053,16 @@ HLE_STDCALL(D3DDevice_SetPixelShaderConstant, 3) {
+ 
+ // drawing
+ 
++namespace {
++bool DrawPointSprites(uint32_t start, uint32_t count, const uint16_t* indices);
++constexpr uint32_t kPointList = 1;
++}  // namespace
++
+ HLE_STDCALL(D3DDevice_DrawVertices, 3) {
+     std::lock_guard<std::recursive_mutex> lock(g_lock);
+     Walk(Dev(kDevPush));  // a visibility test begun since the last draw counts this one
+     SyncDeferred();
++    if (a[0] == kPointList && g_backend && DrawPointSprites(a[1], a[2], nullptr)) return 0;
+     if (g_backend) g_backend->Draw(g_state, a[0], a[1], a[2], nullptr);
+     return 0;
+ }
+@@ -942,6 +1072,9 @@ HLE_STDCALL(D3DDevice_DrawIndexedVertices, 3) {
+     Walk(Dev(kDevPush));
+     SyncDeferred();
+     const uint8_t* indices = a[2] ? static_cast<const uint8_t*>(HostPtr(a[2])) : nullptr;
++    if (a[0] == kPointList && g_backend && indices &&
++        DrawPointSprites(0, a[1], reinterpret_cast<const uint16_t*>(indices)))
++        return 0;
+     if (g_backend) g_backend->Draw(g_state, a[0], 0, a[1], indices);
+     return 0;
+ }
+@@ -983,6 +1116,118 @@ void DrawUp(uint32_t prim, uint32_t count, const void* vertices, uint32_t stride
+     g_state.streams[0] = stream;
+ }
+ 
++// Point sprites. The console draws each point as a square facing the camera: PointSize pixels, scaled by the eye
++// distance d when PointScaleEnable is set (viewport height * size * sqrt(1 / (A + B d + C d^2))), clamped to
++// PointSizeMin..PointSizeMax, with texture coordinates 0..1 generated for texture stage 3, which the combiners then
++// read as stage 0. The renderer has no point sprites, so FVF points are expanded here into view space squares.
++float RsF(uint32_t rs) {
++    float f;
++    std::memcpy(&f, &g_state.rs[rs], 4);
++    return f;
++}
++
++// row vector v times the row major D3D matrix m
++void MulPoint(const float* v, const std::array<float, 16>& m, float* o) {
++    for (int c = 0; c < 4; c++) o[c] = v[0] * m[c] + v[1] * m[4 + c] + v[2] * m[8 + c] + v[3] * m[12 + c];
++}
++
++// vertices count of the points from start, indexed when indices is set; false when the draw is not point sprites
++bool DrawPointSprites(uint32_t start, uint32_t count, const uint16_t* indices) {
++    constexpr uint32_t kFvfPosMask = 0x00E, kFvfXyz = 0x002, kFvfNormal = 0x010, kFvfPSize = 0x020, kFvfDiffuse = 0x040;
++    constexpr uint32_t kViewTs = 2, kProjTs = 3, kWorldTs = 256;  // the renderer's transform numbers
++    constexpr uint32_t kTriangleList = 5, kSpriteFvf = 0x142;     // XYZ, DIFFUSE, TEX1
++    uint32_t fvf = g_state.vs_handle;
++    if (!g_state.rs[gpu::kRsPointSpriteEnable] || (fvf & 1) || (fvf & kFvfPosMask) != kFvfXyz) return false;
++    auto st = g_state.streams[0];
++    if (!st.vb || !st.stride || !count) return true;
++    const uint8_t* data = static_cast<const uint8_t*>(HostPtr(mem::VirtualFromPhysical(R32(st.vb + 4))));
++    uint32_t off_psize = 12 + (fvf & kFvfNormal ? 12 : 0), off_diffuse = off_psize + (fvf & kFvfPSize ? 4 : 0);
++
++    // world * view
++    const auto& w = g_state.transforms[kWorldTs];
++    const auto& v = g_state.transforms[kViewTs];
++    std::array<float, 16> wv{};
++    for (int r = 0; r < 4; r++)
++        for (int c = 0; c < 4; c++)
++            for (int k = 0; k < 4; k++) wv[r * 4 + c] += w[r * 4 + k] * v[k * 4 + c];
++    const auto& proj = g_state.transforms[kProjTs];
++    float vw = float(std::max(g_state.viewport.w, 1u)), vh = float(std::max(g_state.viewport.h, 1u));
++    float size = RsF(gpu::kRsPointSize), lo = RsF(gpu::kRsPointSizeMin), hi = RsF(gpu::kRsPointSizeMax);
++    bool scale = g_state.rs[gpu::kRsPointScaleEnable] != 0;
++    float a = RsF(gpu::kRsPointScaleA), b = RsF(gpu::kRsPointScaleB), c = RsF(gpu::kRsPointScaleC);
++    if (hi <= 0) hi = 64.0f;
++
++    struct Vtx {
++        float x, y, z;
++        uint32_t diffuse;
++        float u, t;
++    };
++    static std::vector<Vtx> out;
++    out.clear();
++    out.reserve(size_t(count) * 6);
++    for (uint32_t i = 0; i < count; i++) {
++        uint32_t n = indices ? uint32_t(indices[i]) + g_state.base_vertex : start + i;
++        const uint8_t* p = data + size_t(n) * st.stride;
++        float pos[4] = {0, 0, 0, 1}, e[4];
++        std::memcpy(pos, p, 12);
++        MulPoint(pos, wv, e);
++        float s = size;
++        if (fvf & kFvfPSize) std::memcpy(&s, p + off_psize, 4);
++        if (scale) {
++            float d = std::sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]), q = a + b * d + c * d * d;
++            s = q > 0 ? vh * s * std::sqrt(1.0f / q) : s;
++        }
++        s = std::clamp(s, lo, hi);
++        // half extents in view space for s pixels at this depth, so the square is s pixels on screen
++        float depth = std::max(e[2] * proj[11] + proj[15], 1e-4f);
++        float hx = proj[0] ? s * depth / (proj[0] * vw) : 0, hy = proj[5] ? s * depth / (proj[5] * vh) : 0;
++        uint32_t color = 0xFFFFFFFF;
++        if (fvf & kFvfDiffuse) std::memcpy(&color, p + off_diffuse, 4);
++        Vtx q[4] = {{e[0] - hx, e[1] + hy, e[2], color, 0, 0},
++                    {e[0] + hx, e[1] + hy, e[2], color, 1, 0},
++                    {e[0] - hx, e[1] - hy, e[2], color, 0, 1},
++                    {e[0] + hx, e[1] - hy, e[2], color, 1, 1}};
++        for (int k : {0, 1, 2, 2, 1, 3}) out.push_back(q[k]);
++    }
++
++    // drawn in view space with the stage 3 texture on stage 0, unlit, then the state is put back
++    auto saved_w = g_state.transforms[kWorldTs], saved_v = g_state.transforms[kViewTs];
++    auto saved_tex = g_state.textures[0];
++    auto saved_tss = g_state.tss;
++    uint32_t saved_fvf = g_state.vs_handle, saved_light = g_state.rs[gpu::kRsLighting];
++    auto saved_vs = g_state.vs;
++    std::array<float, 16> id{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
++    g_state.transforms[kWorldTs] = id;
++    g_state.transforms[kViewTs] = id;
++    if (g_state.textures[3]) {  // stage 3 with its states as the only stage, on the generated coordinates
++        g_state.textures[0] = g_state.textures[3];
++        g_state.tss[0] = g_state.tss[3];
++        g_state.tss[0][gpu::kTssTexCoordIndex] = 0;
++        g_state.tss[0][gpu::kTssTextureTransformFlags] = 0;
++        g_state.tss[1][gpu::kTssColorOp] = 1;  // D3DTOP_DISABLE
++        g_state.tss[1][gpu::kTssAlphaOp] = 1;
++    }
++    g_state.vs_handle = kSpriteFvf;
++    g_state.vs = nullptr;
++    g_state.rs[gpu::kRsLighting] = 0;
++    auto stream = g_state.streams[0];
++    for (size_t first = 0; first < out.size();) {  // the up ring takes up to half of it a draw
++        size_t n = std::min<size_t>(out.size() - first, (kUpHalf / sizeof(Vtx)) / 6 * 6);
++        g_state.streams[0] = {UpVertices(&out[first], uint32_t(n * sizeof(Vtx))), uint32_t(sizeof(Vtx))};
++        g_backend->Draw(g_state, kTriangleList, 0, uint32_t(n), nullptr);
++        first += n;
++    }
++    g_state.streams[0] = stream;
++    g_state.transforms[kWorldTs] = saved_w;
++    g_state.transforms[kViewTs] = saved_v;
++    g_state.textures[0] = saved_tex;
++    g_state.tss = saved_tss;
++    g_state.vs_handle = saved_fvf;
++    g_state.vs = saved_vs;
++    g_state.rs[gpu::kRsLighting] = saved_light;
++    return true;
++}
++
+ // bytes per vertex of the bound format: stream 0 of the FVF or of the shader's declaration
+ uint32_t VertexBytes() {
+     if (g_state.vs_handle & 1) return g_state.vs ? g_state.vs->stream_stride[0] : 0;
+diff --git a/runtime/xdk/fibers.cpp b/runtime/xdk/fibers.cpp
+new file mode 100644
+index 0000000..58df95d
+--- /dev/null
++++ b/runtime/xdk/fibers.cpp
+@@ -0,0 +1,129 @@
++// XAPI fibers on host fibers. XAPI's SwitchToFiber swaps the guest stack pointer and returns on the other fiber's
++// stack, which recompiled code cannot follow: its returns are host returns. Each guest fiber gets a host fiber here,
++// SwitchToFiber saves the registers a call keeps and the exception list, switches the host fiber and puts back the
++// ones of the fiber it returns to. The library's own CreateFiber and ConvertThreadToFiber still build the guest
++// records GetCurrentFiber and GetFiberData read.
++#define WIN32_LEAN_AND_MEAN
++#define NOMINMAX
++#include <windows.h>
++
++#include <mutex>
++#include <unordered_map>
++
++#include "xdk/hle.h"
++
++using namespace kernel;
++
++#if defined(HAS_SwitchToFiber) && HAS_SwitchToFiber
++
++namespace {
++
++struct Fiber {
++    void* host = nullptr;
++    X86Context* ctx = nullptr;  // the guest thread's context, shared by its fibers
++    uint32_t start = 0, param = 0;
++    uint32_t ebx = 0, esi = 0, edi = 0, ebp = 0, esp = 0, seh = 0;
++};
++
++std::mutex g_lock;
++std::unordered_map<uint32_t, Fiber> g_fibers;  // by guest fiber record; references stay valid as it grows
++
++// the thread's XAPI block: +4 the current fiber, +8 the record ConvertThreadToFiber fills (XAPI 3911 0x16502E)
++thread_local uint32_t t_block = 0;
++
++constexpr SIZE_T kHostStack = 4u << 20;  // recompiled code nests deeply
++
++Fiber& Get(uint32_t f) {
++    std::lock_guard<std::mutex> lock(g_lock);
++    return g_fibers[f];
++}
++
++void WINAPI FiberMain(void* p) {
++    uint32_t f = uint32_t(uintptr_t(p));
++    Fiber& fb = Get(f);
++    X86Context& ctx = *fb.ctx;
++    // a fresh stack below the record CreateFiber put at the top of the fiber's stack
++    ctx.esp = (f - 0x40) & ~0xFu;
++    ctx.ebx = ctx.esi = ctx.edi = ctx.ebp = 0;
++    W32(ctx.fs_base, 0xFFFFFFFF);  // no exception handlers yet
++    CallGuest(ctx, fb.start, {fb.param});
++    // XAPI's fiber startup exits the thread when the routine returns
++    LOGE("xapi: fiber %08X returned from its routine %08X", f, fb.start);
++    for (;;) Sleep(INFINITE);
++}
++
++}  // namespace
++
++X86_EXTERN_FUNC(GUEST_ORIG(ConvertThreadToFiber));
++X86_FUNC(GUEST(ConvertThreadToFiber)) {
++    GUEST_ORIG(ConvertThreadToFiber)(ctx, base);
++    uint32_t f = ctx.eax;
++    t_block = f - 8;
++    Fiber& fb = Get(f);
++    fb.host = IsThreadAFiber() ? GetCurrentFiber() : ::ConvertThreadToFiber(nullptr);
++    fb.ctx = &ctx;
++    LOGI("xapi: thread fiber %08X", f);
++}
++
++// CreateFiber(stack size, routine, parameter)
++X86_EXTERN_FUNC(GUEST_ORIG(CreateFiber));
++X86_FUNC(GUEST(CreateFiber)) {
++    uint32_t start = R32(ctx.esp + 8), param = R32(ctx.esp + 12);
++    GUEST_ORIG(CreateFiber)(ctx, base);
++    uint32_t f = ctx.eax;
++    if (!f) return;
++    Fiber& fb = Get(f);
++    fb.start = start;
++    fb.param = param;
++    fb.ctx = &ctx;
++    fb.host = CreateFiberEx(0x10000, kHostStack, FIBER_FLAG_FLOAT_SWITCH, FiberMain, reinterpret_cast<void*>(uintptr_t(f)));
++    if (!fb.host) LOGE("xapi: CreateFiberEx failed (%lu)", GetLastError());
++    LOGI("xapi: fiber %08X runs %08X (%08X)", f, start, param);
++}
++
++// DeleteFiber(fiber): the library frees the guest stack
++X86_EXTERN_FUNC(GUEST_ORIG(DeleteFiber));
++X86_FUNC(GUEST(DeleteFiber)) {
++    uint32_t f = R32(ctx.esp + 4);
++    void* host = nullptr;
++    {
++        std::lock_guard<std::mutex> lock(g_lock);
++        auto it = g_fibers.find(f);
++        if (it != g_fibers.end()) {
++            host = it->second.host;
++            g_fibers.erase(it);
++        }
++    }
++    if (host && host != GetCurrentFiber()) ::DeleteFiber(host);
++    GUEST_ORIG(DeleteFiber)(ctx, base);
++}
++
++// SwitchToFiber(fiber)
++X86_FUNC(GUEST(SwitchToFiber)) {
++    (void)base;
++    uint32_t target = R32(ctx.esp + 4);
++    if (!t_block) x86_trap(ctx, SYM(SwitchToFiber), "SwitchToFiber on a thread that is not a fiber");
++    uint32_t cur = R32(t_block + 4);
++    Fiber& me = Get(cur);
++    Fiber& to = Get(target);
++    if (!to.host || !me.host) x86_trap(ctx, SYM(SwitchToFiber), "SwitchToFiber with a fiber the host does not know");
++    me.ebx = ctx.ebx;
++    me.esi = ctx.esi;
++    me.edi = ctx.edi;
++    me.ebp = ctx.ebp;
++    me.esp = ctx.esp;
++    me.seh = R32(ctx.fs_base);
++    to.ctx = &ctx;
++    W32(t_block + 4, target);
++    LOG_FIRST(32, "xapi: SwitchToFiber %08X -> %08X", cur, target);
++    ::SwitchToFiber(to.host);
++    // back on this fiber
++    ctx.ebx = me.ebx;
++    ctx.esi = me.esi;
++    ctx.edi = me.edi;
++    ctx.ebp = me.ebp;
++    ctx.esp = me.esp + 8;  // ret 4
++    W32(ctx.fs_base, me.seh);
++}
++
++#endif
+diff --git a/runtime/xdk/layout.h b/runtime/xdk/layout.h
+index a98e822..87f9d62 100644
+--- a/runtime/xdk/layout.h
++++ b/runtime/xdk/layout.h
+@@ -96,6 +96,9 @@ constexpr bool AllKnown(const LayoutKey (&keys)[N]) {
+ #ifndef XDK_CDevice_VertexShader
+ #define XDK_CDevice_VertexShader 0xFFFFFFFFu
+ #endif
++#ifndef XDK_CDevice_VertexShaderHandle
++#define XDK_CDevice_VertexShaderHandle 0xFFFFFFFFu
++#endif
+ #ifndef XDK_CDevice_BackBufferScale
+ #define XDK_CDevice_BackBufferScale 0xFFFFFFFFu
+ #endif
+diff --git a/runtime/xdk/xapi.cpp b/runtime/xdk/xapi.cpp
+index 0fc7b2e..9f592ec 100644
+--- a/runtime/xdk/xapi.cpp
++++ b/runtime/xdk/xapi.cpp
+@@ -1,5 +1,6 @@
+ // XAPI functions that talk to hardware: controller ports and the hard disk cache partition
+ #include <chrono>
++#include <filesystem>
+ 
+ #include "core/input.h"
+ #include "xdk/hle.h"
+@@ -38,7 +39,18 @@ std::unordered_map<uint32_t, Handle> g_handles;
+ 
+ }  // namespace
+ 
++// The utility drive is a scratch cache the title fills again whenever it is empty. It starts empty every boot: a run
++// stopped while copying leaves part of a file there, which Dead or Alive 3 then reads and waits on forever.
+ HLE_STDCALL(XMountUtilityDrive, 1) {
++    static bool cleared = false;
++    if (!cleared) {
++        cleared = true;
++        std::string dir = ResolvePath("\\Device\\Harddisk0\\Partition5", 0);
++        std::error_code ec;
++        if (!dir.empty())
++            for (auto& e : std::filesystem::directory_iterator(dir, ec)) std::filesystem::remove_all(e.path(), ec);
++        LOGI("xapi: utility drive cleared");
++    }
+     CreateSymbolicLink("\\??\\Z:", "\\Device\\Harddisk0\\Partition5");
+     return 1;
+ }
+diff --git a/xdk/3925/layout.toml b/xdk/3925/layout.toml
+new file mode 100644
+index 0000000..24adf3e
+--- /dev/null
++++ b/xdk/3925/layout.toml
+@@ -0,0 +1,54 @@
++# XDK 3925 (D3D8 3925, DSOUND 3936, XAPI 3911) library data layouts the runtime reads or writes. Each value is proven
++# by the Dead or Alive 3 default.xbe code at the address given.
++[layout]
++# D3D8 CDevice, the static device D3D__pDevice points at (0x1C0800 in DOA3)
++CDevice_Push          = 0x0     # D3D_SetFence 0x1B89A7 stores the advanced push pointer
++CDevice_PushThreshold = 0x4     # XMETAL_StartPush 0x1B8DA6 compares the push pointer with it, calls MakeSpace 0x1B8B00
++CDevice_Flags         = 0xC     # Direct3D_CreateDevice 0x1B4EF8 ors BehaviorFlags & 0x10 into it, CDevice_KickOff 0x1B88CE tests bit 2
++CDevice_Time          = 0x1C    # D3D_SetFence 0x1B897F pushes it as the fence value, SetTexture 0x1B1CDD stamps resources with it
++CDevice_PixelShader   = 0x414   # D3DDevice_SetPixelShader 0x1B5A24 stores the handle
++CDevice_RenderTarget  = 0x40C   # D3DDevice_GetRenderTarget 0x1B1855 returns it
++CDevice_Depth         = 0x410   # D3DDevice_GetDepthStencilSurface 0x1B1875 returns it
++CDevice_VertexShader  = 0x470   # D3DDevice_SetVertexShader 0x1B4636 stores the shader object
++CDevice_VertexShaderHandle = 0x474 # D3DDevice_SetVertexShader 0x1B463C stores the handle, D3DDevice_GetVertexShader 0x1B4215 returns it
++CDevice_BaseVertex    = 0x478   # D3DDevice_SetIndices 0x1B1EF9 stores BaseVertexIndex
++CDevice_IndexBuffer   = 0x47C   # D3DDevice_SetIndices 0x1B1ECA reads the old one, 0x1B1EF2 stores the new one
++CDevice_ZScale        = 0x4F8   # D3D_UpdateProjectionViewportTransform 0x1B6047 scales the Z range by it
++CDevice_SuperSampleX  = 0x500   # D3D_UpdateProjectionViewportTransform 0x1B5FF7 scales the viewport width by it
++CDevice_SuperSampleY  = 0x504   # D3D_UpdateProjectionViewportTransform 0x1B601D scales the viewport height by it
++CDevice_Transforms    = 0x880   # D3DDevice_SetTransform 0x1B0ED1 copies 16 dwords to +(type + 0x22) * 64
++CDevice_Viewport      = 0xB00   # D3DDevice_SetViewport 0x1B199D to 0x1B19C1 stores X, Y, Width, Height, MinZ, MaxZ
++CDevice_Textures      = 0xBA0   # D3DDevice_SetTexture 0x1B1CCE reads, 0x1B1D03 stores [stage]
++CDevice_Palettes      = 0xBB0   # D3DDevice_SetPalette 0x1B1E2D reads, 0x1B1E65 stores [stage]
++# The back and front buffers are surfaces inside the device here (0x2150 and 0x2168, D3DDevice_GetBackBuffer
++# 0x1B15CE), not pointers: CDevice_BackBuffer and CDevice_FrontBuffer stay unknown and GetBackBuffer is the host's.
++CDevice_VBlankCallback = 0x24EC # the vertical blank handler 0x1BAB32 calls [miniport + 0x1E4], the miniport is at +0x2308 (0x1B95CC)
++CDevice_VBlankEvent   = 0x24F0  # the vertical blank handler 0x1BAB25 sets the event at miniport + 0x1E8
++CDevice_GammaRamps    = 0x251C  # the vertical blank handler 0x1BAABA loads the ramp at miniport + 0x214 + index * 0x300
++CDevice_VBlankCount   = 0x2B28  # the vertical blank handler 0x1BAA45 increments miniport + 0x820
++CDevice_GammaPending  = 0x2B1C  # the vertical blank handler 0x1BAAAA tests, 0x1BAAC9 clears [miniport + 0x814 + index * 4]
++CDevice_SwapCount     = 0x2B60  # D3DDevice_Present 0x1B588C increments it
++CDevice_Size          = 0x2B90  # D3D__pDevice follows the device at 0x1C3390; CDevice init 0x1B954A writes +0x2B8C
++VBlankCallback_Count  = 1       # the vertical blank handler 0x1BAB42 passes the blank count itself, cdecl, not a D3DVBLANKDATA
++# D3D8 globals
++DirtyFlags_Texture    = 0x408   # D3DDevice_SetTexture 0x1B1D32 ors it into the device's dirty flags at +8 (D3D_DirtyFlags)
++TextureState_Stage    = 32      # D3DDevice_SetTextureStageStateNotInline 0x1B2B03: [stage * 32 + type] dwords
++Stream_Size           = 12      # D3DDevice_SetStreamSource 0x1B424B indexes the stream table by n * 12
++Stream_Stride         = 0x0     # D3DDevice_SetStreamSource 0x1B42AA stores Stride
++Stream_Buffer         = 0x8     # D3DDevice_SetStreamSource 0x1B42A4 stores the vertex buffer
++PixelShader_Definition = 0x8    # D3DDevice_SetPixelShader 0x1B5A7B reads the definition pointer
++# render state numbering: simple 0-81, deferred 82-115 (5849's 92-125), complex 116-143 (D3DDevice_SetRenderStateNotInline
++# 0x1B23E5 and 0x1B2409, the complex setter table 0x1BEE20)
++RenderStates          = 3925
++# texture stage state numbering: ColorOp to TextureTransformFlags at 0-9, AddressU to AlphaKill at 10-21: the defaults
++# D3D_InitDefaultState 0x1B8FE2 sets from 0x1BF5C8 (stage 0 then gets type 0 = MODULATE, type 4 = SELECTARG1 at
++# 0x1B9006) and the dirty bits per type at 0x1C00E0 (0x8 for types 1-8, 0x4 for 9, 0x10 for 10-21)
++TextureStates         = 3925
++# XAPI XPP device type record
++XPP_Current           = 0x0     # XGetDevices 0x1E6963 returns it
++XPP_Changed           = 0x4     # XGetDevices 0x1E6965 clears it, XGetDeviceChanges 0x1E6983 tests it
++XPP_Previous          = 0x8     # XGetDevices 0x1E696B copies Current into it
++# DSOUND 3936 effects image, parsed by 0x1C9390 (reached from CDirectSound_DownloadEffectsImage 0x1C6C84)
++EffectsImage_Skip0    = 0x804   # 0x1C93A5 adds this dword count
++EffectsImage_Skip1    = 0x80C   # 0x1C939F loads this dword count
++EffectsImage_Desc     = 0x818   # 0x1C93AD: descriptor at image + 0x818 + (Skip0 + Skip1) * 4

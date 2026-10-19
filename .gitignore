@@ -1,0 +1,38 @@
+# build
+/out/
+/build/
+*.zip
+*.pdb
+*.exe
+*.obj
+*.o
+
+# recompiled code, derived from the game
+/generated/
+
+# game data (copyrighted): never commit it
+/assets/
+*.iso
+*.xbe
+
+# the SDK, cloned and patched by tools\setup_sdk.cmd
+/sdk/
+
+# runtime files
+settings.toml
+/logs/
+/hdd/
+/CrashDumps/
+
+# editors
+.vs/
+.vscode/
+.idea/
+
+# local work folder
+/.local/
+__pycache__/
+
+# launcher build output
+launcher/bin/
+launcher/obj/
