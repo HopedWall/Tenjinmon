@@ -27,6 +27,8 @@ public sealed class Settings
     /// <summary>The disc image (.iso) or the folder with default.xbe.</summary>
     public string GameFolder { get; set; } = "";
     public string GameExecutable { get; set; } = "";
+    /// <summary>skip_intro: starts at the opening movie, without the copyright warning and the TECMO logo.</summary>
+    public bool SkipIntro { get; set; } = false;
 
     // Controls
     public bool KeyboardControls { get; set; } = true;
@@ -80,6 +82,7 @@ public sealed class Settings
         Line("vsync", VSync ? "true" : "false");
         Line("anisotropic_filtering", Anisotropic.ToString(CultureInfo.InvariantCulture));
         Line("join_ip", "''");
+        Line("skip_intro", SkipIntro ? "true" : "false");
         Line("cheat_unlock_ein", UnlockEin ? "true" : "false");
         foreach (string line in ControlsPage.TomlLines(this)) text.Append(line).Append('\n');
         return text.ToString();

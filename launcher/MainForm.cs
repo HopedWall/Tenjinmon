@@ -70,6 +70,7 @@ public sealed class MainForm : Form
     private readonly ControlsPage _controls = new();
 
     // Cheats
+    private readonly CheckBox _skipIntro = new() { Text = "Skip the copyright warning and the TECMO logo at start", AutoSize = true };
     private readonly CheckBox _unlockEin = new() { Text = "Unlock Ein", AutoSize = true };
     private readonly CheckBox _backupSave = new() { Text = "Back up the save data before launching with cheats", AutoSize = true };
 
@@ -281,6 +282,9 @@ public sealed class MainForm : Form
             "itself or the folder with the game files (default.xbe and the .afs and .sfd files). The data " +
             "folder holds the game's settings, the saves (in hdd), the logs and the frame captures; it is " +
             "created on first launch."));
+        AddRow(grid, null, _skipIntro);
+        AddRow(grid, null, Note(
+            "The game then starts with the opening movie, which Start skips as usual."));
 
         page.Controls.Add(grid);
         return page;
@@ -357,6 +361,7 @@ public sealed class MainForm : Form
             _gameExe.Text = s.GameExecutable;
             _controls.LoadFrom(s);
 
+            _skipIntro.Checked = s.SkipIntro;
             _unlockEin.Checked = s.UnlockEin;
             _backupSave.Checked = s.BackupSaveBeforeCheats;
 
@@ -387,6 +392,7 @@ public sealed class MainForm : Form
         s.GameExecutable = _gameExe.Text.Trim();
         _controls.SaveTo(s);
 
+        s.SkipIntro = _skipIntro.Checked;
         s.UnlockEin = _unlockEin.Checked;
         s.BackupSaveBeforeCheats = _backupSave.Checked;
 
