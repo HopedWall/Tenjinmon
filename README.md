@@ -25,7 +25,7 @@ Tested with **Dead or Alive 3 (USA)**, title ID `54430001`, `default.xbe` SHA-1
 
 ## Launcher
 
-`launcher/` is a small Windows launcher (`toolsuild_launcher.cmd` builds it into
+`launcher/` is a small Windows launcher (`tools\build_launcher.cmd` builds it into
 `build\launcher\Tenjinmon.exe`, it needs the .NET 9 SDK):
 
 - **Graphics**: display mode, resolution, internal resolution, frame rate, texture
