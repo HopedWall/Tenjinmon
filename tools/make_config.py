@@ -41,7 +41,7 @@ EXTRA = {
 # entry points the host implements for this title: XAPI fibers (sdk/runtime/xdk/fibers.cpp) and the D3D8 3925 functions
 # with their older signatures (sdk/runtime/xdk/d3d8.cpp)
 NEW_3925 = ['ConvertThreadToFiber', 'CreateFiber', 'DeleteFiber', 'SwitchToFiber',
-            'D3DDevice_GetBackBuffer', 'D3DDevice_GetRenderTarget', 'D3DDevice_GetDepthStencilSurface',
+            'D3DDevice_Reset', 'D3DDevice_GetBackBuffer', 'D3DDevice_GetRenderTarget', 'D3DDevice_GetDepthStencilSurface',
             'D3DDevice_Present', 'D3DDevice_SetVertexShaderConstant']
 
 DATA = {

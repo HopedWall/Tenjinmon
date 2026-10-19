@@ -256,6 +256,7 @@ ConvertThreadToFiber                                 = 0x16502E
 CreateFiber                                          = 0x164F50
 DeleteFiber                                          = 0x164FDC
 SwitchToFiber                                        = 0x164FEF
+D3DDevice_Reset                                      = 0x1B1290
 D3DDevice_GetBackBuffer                              = 0x1B15B0
 D3DDevice_GetRenderTarget                            = 0x1B1850
 D3DDevice_GetDepthStencilSurface                     = 0x1B1870
