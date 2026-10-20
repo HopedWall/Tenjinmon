@@ -9,6 +9,8 @@
 #include <windows.h>
 
 #include <array>
+#include <chrono>
+#include <cstdlib>
 #include <cctype>
 #include <mutex>
 #include <string>
@@ -225,6 +227,28 @@ void Pad(int port, input::Pad& p) {
         p.buttons = 0;
         std::fill(std::begin(p.analog), std::end(p.analog), uint8_t(0));
         for (int c = 0; c < kStart + 8; c++) Set(p, c, Value(in, b.pad[c]));
+    }
+    // scripted input for unattended test runs, without the window's focus: XBE_INPUT=seconds:control,...
+    // (seconds since start, control as in keybind_<control>), each press held for 150 ms
+    if (port == 0) {
+        static const auto t0 = std::chrono::steady_clock::now();
+        static const std::vector<std::pair<double, int>> script = [] {
+            std::vector<std::pair<double, int>> s;
+            const char* e = std::getenv("XBE_INPUT");
+            while (e && *e) {
+                std::string item;
+                while (*e && *e != ',') item += *e++;
+                if (*e) e++;
+                size_t colon = item.find(':');
+                if (colon == std::string::npos) continue;
+                for (int c = 0; c < kCount; c++)
+                    if (item.substr(colon + 1) == kDefs[c].option) s.emplace_back(std::atof(item.c_str()), c);
+            }
+            return s;
+        }();
+        double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        for (auto& [at, c] : script)
+            if (t >= at && t < at + 0.15) p.connected = true, Set(p, c, 0xFF);
     }
     // keyboard and mouse: controller 1, only while the game window has the focus
     if (port != 0 || !b.keyboard) return;

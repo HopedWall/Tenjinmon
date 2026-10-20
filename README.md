@@ -95,6 +95,7 @@ needs is listed, with the instruction that proves it, in the SDK patch's
 | `XBE_CAPTURE_AFTER=s,s,...` | Captures frames at those times after boot. |
 | `XBE_CAPTURE_STEPS=n` | Also saves the render target every n draws of a captured frame. |
 | `XBE_LOG_IO=1` | Logs every file read and write. |
+| `XBE_INPUT=s:control,...` | Presses controller 1 controls (names as in `keybind_<control>`, e.g. `60:start,63:a`) at those times, without the window's focus, for unattended test runs. |
 | `XBE_PERF=1` | Frame timing once a second. |
 | `tools\run.ps1` | Runs the game for a while with logging, optionally capturing frames, and prints the end of the log. |
 | `tools\play_capture.cmd` | Plays with F3 captures enabled. |

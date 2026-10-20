@@ -30,6 +30,23 @@ X86_FUNC(sub_00170330) {
     if (stacks++ < 2) kernel::LogGuestStack(ctx, 48);
 }
 
+// CRI ADX idle thread (0x16A530): spins on a counter until its stop flag is set. It is created suspended at priority
+// 2, ADXM_Lock resumes it and ADXM_Unlock suspends it again: on the console's one core the spinning thread keeps
+// every lower priority thread off the processor while the lock is held. The runtime suspends a thread only at its
+// next kernel call, which this loop never makes, so once resumed it kept spinning and starved the game (very slow
+// play, slow boots). The loop now stops at a pending suspension on every turn.
+X86_EXTERN_FUNC(__imp__sub_0016A530);
+X86_FUNC(sub_0016A530) {
+    constexpr uint32_t kIdleCount = 0xB24D40, kIdleStop = 0xB24D58;
+    auto* count = static_cast<volatile uint32_t*>(kernel::HostPtr(kIdleCount));
+    auto* stop = static_cast<volatile uint32_t*>(kernel::HostPtr(kIdleStop));
+    while (!*stop) {
+        *count = *count + 1;
+        kernel::SuspendPoint();
+    }
+    __imp__sub_0016A530(ctx, base);  // the stop flag is set: the original exits the thread
+}
+
 // Planar shadows (0x4ED10: the shadow mesh twice, stencil marked then drawn darkened) lie on the receiver's plane and
 // pass the LEQUAL depth test only where rounding favours them on the host GPU: black speckles instead of shadows. They
 // get a small depth bias through the title's own D3DDevice_SetRenderState_ZBias (0x1B2730), taken off afterwards.
