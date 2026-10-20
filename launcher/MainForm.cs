@@ -467,8 +467,7 @@ public sealed class MainForm : Form
 
     /// <summary>The runtime built into release launchers, or a local build of the project.</summary>
     private static string? DefaultGameExecutable() =>
-        GameRuntime.IsEmbedded ? GameRuntime.ExecutablePath
-                               : FindUpwards(GameExeName, Path.Combine("out", "build", "release", GameExeName));
+        FindUpwards(GameExeName, Path.Combine("out", "build", "release", GameExeName));
 
     /// <summary>An assets folder with default.xbe next to the launcher or above it (a source checkout).</summary>
     private static string? DefaultGameFolder()
@@ -521,24 +520,6 @@ public sealed class MainForm : Form
         TrySave();
 
         string? exe = EffectiveGameExecutable();
-        if (string.IsNullOrWhiteSpace(_settings.GameExecutable) && GameRuntime.IsEmbedded)
-        {
-            try
-            {
-                UseWaitCursor = true;
-                exe = GameRuntime.Extract();
-            }
-            catch (Exception e)
-            {
-                MessageBox.Show(this, $"Could not unpack the game runtime:\n{e.Message}", Text,
-                                MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return;
-            }
-            finally
-            {
-                UseWaitCursor = false;
-            }
-        }
         if (exe == null || !File.Exists(exe))
         {
             MessageBox.Show(this, $"The game executable ({GameExeName}) was not found. Set \"Game executable\" in the Game tab.",

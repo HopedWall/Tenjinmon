@@ -9,8 +9,17 @@ translated ahead of time into C++ and compiled for x86-64. It runs on top of the
 kernel, Direct3D 8 on a Direct3D 12 renderer and DirectSound on XAudio2.
 
 > [!IMPORTANT]
-> Neither this repository nor the releases contain any **game data**. You need your own
-> copy of the game (the files of the original Xbox disc).
+> Neither this repository nor the releases contain any **game data** or code recompiled from
+> the game. You need your own copy of the game (the files of the original Xbox disc) and you
+> build `DOA3.exe` from it yourself (see [Building from source](#building-from-source)).
+
+## Releases
+
+A release (`Tenjinmon-<version>.zip`) holds the launcher (`Tenjinmon.exe`, it needs the
+[.NET 9 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/9.0)), this README and
+the license. Build `DOA3.exe` from your copy of the game first, then put `Tenjinmon.exe` in
+this folder (it finds `out\build\release\DOA3.exe` on its own) or set *Game executable* in its
+Game tab. `tools\make_release.ps1` packages a release and refuses any other file.
 
 ## Status
 

@@ -18,9 +18,4 @@
     <Description>Dead or Alive 3, now on PC</Description>
   </PropertyGroup>
 
-  <!-- Release builds embed the game runtime: DOA3.exe and its files, no game data. -->
-  <ItemGroup Condition="'$(GameRuntimeZip)' != ''">
-    <EmbeddedResource Include="$(GameRuntimeZip)" LogicalName="game_runtime.zip" />
-  </ItemGroup>
-
 </Project>
