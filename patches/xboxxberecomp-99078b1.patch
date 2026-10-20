@@ -203,7 +203,7 @@ index 7e6507d..c397ee0 100644
      std::fwrite(line, 1, size_t(n), stderr);
  }
 diff --git a/runtime/gpu/d3d12.cpp b/runtime/gpu/d3d12.cpp
-index c410f12..4ee7bdf 100644
+index c410f12..40d763e 100644
 --- a/runtime/gpu/d3d12.cpp
 +++ b/runtime/gpu/d3d12.cpp
 @@ -19,6 +19,8 @@
@@ -501,7 +501,23 @@ index c410f12..4ee7bdf 100644
      CaptureTextures(s, stages);
  }
  
-@@ -2477,10 +2684,16 @@ void D3D12Backend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
+@@ -2350,6 +2557,15 @@ void D3D12Backend::SetViewportScissor(const State& s, uint32_t gw) {
+ void D3D12Backend::SetBlendFactorStencilRef(const State& s) {
+     float bf[4];
+     Color(SimpleState(s, kMBlendColor), bf);
++    // D3D12's blend factor gives the colour channels its RGB, the console's CONSTANTALPHA (0x8003, 0x8004 inverted) its
++    // alpha: a draw blending by constant alpha alone gets the alpha in all four (Dead or Alive 3's final boss stage
++    // blends the last frame back by it; white RGB froze the picture on the first frame)
++    if (SimpleState(s, kMBlendEnable)) {
++        uint32_t src = SimpleState(s, kMSrcBlend), dst = SimpleState(s, kMDestBlend);
++        auto alpha = [](uint32_t f) { return f == 0x8003 || f == 0x8004; };
++        auto color = [](uint32_t f) { return f == 0x8001 || f == 0x8002; };
++        if ((alpha(src) || alpha(dst)) && !color(src) && !color(dst)) bf[0] = bf[1] = bf[2] = bf[3];
++    }
+     cl_->OMSetBlendFactor(bf);
+     cl_->OMSetStencilRef(SimpleState(s, kMStencilRef) & 0xFF);
+ }
+@@ -2477,10 +2693,16 @@ void D3D12Backend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
      DrawEnd draw_end{ext_};
      if (ext_) ext_->BeginDraw(s);
      Assembled& a = asm_;
@@ -520,7 +536,7 @@ index c410f12..4ee7bdf 100644
      if (ext_ && ext_->Bound(*this, s, bound_rt_, bound_ds_, a.pretransformed) && !BindTargets(s)) return;
  
      // vertex shader
-@@ -2491,18 +2704,27 @@ void D3D12Backend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
+@@ -2491,18 +2713,27 @@ void D3D12Backend::Draw(const State& s, uint32_t prim, uint32_t start, uint32_t
  
      // stage textures, then the pixel shader made for them
      DrawTextures stages;
@@ -551,7 +567,7 @@ index c410f12..4ee7bdf 100644
      cl_->SetPipelineState(pso);
  
      // constants
-@@ -2571,8 +2793,8 @@ void D3D12Backend::Clear(const State& s, uint32_t count, const uint8_t* rects, u
+@@ -2571,8 +2802,8 @@ void D3D12Backend::Clear(const State& s, uint32_t count, const uint8_t* rects, u
      PerfScope perf_clear{g_perf.clear};
      if (cap_) {
          CapStep(s.rt);
@@ -562,7 +578,7 @@ index c410f12..4ee7bdf 100644
      }
      Target* rt = (flags & kClearTarget) ? EnsureTarget(s.rt, false) : nullptr;
      Target* ds = (flags & (kClearZ | kClearStencil)) ? EnsureTarget(s.zs, true) : nullptr;
-@@ -2806,7 +3028,7 @@ void D3D12Backend::StartCapture() {
+@@ -2806,7 +3037,7 @@ void D3D12Backend::StartCapture() {
      char stamp[32];
      snprintf(stamp, sizeof(stamp), "%02u%02u%02u", tm.wHour, tm.wMinute, tm.wSecond);
      std::error_code ec;
@@ -571,7 +587,7 @@ index c410f12..4ee7bdf 100644
      std::filesystem::create_directories(cap_dir_, ec);
      cap_ = _wfopen((cap_dir_ / "frame.txt").c_str(), L"w");
      cap_i_ = cap_rt_ = 0;
-@@ -2929,6 +3151,52 @@ void LogPerf() {
+@@ -2929,6 +3160,52 @@ void LogPerf() {
      static PerfClock::time_point perf_start = PerfClock::now();
      static uint64_t perf_frames = 0;
      perf_frames++;
@@ -624,7 +640,7 @@ index c410f12..4ee7bdf 100644
      double el = PerfMs(perf_start);
      if (el >= 1000.0) {
          Perf& p = g_perf;
-@@ -3268,7 +3536,12 @@ void D3D12Backend::CapSave(Target& t, const char* name) {
+@@ -3268,7 +3545,12 @@ void D3D12Backend::CapSave(Target& t, const char* name) {
  // the frame moves to another target: save the one it leaves
  void D3D12Backend::CapStep(const Surface& rt) {
      uint32_t d = rt.header ? mem::VirtualFromPhysical(rt.data) : 0;
