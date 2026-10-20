@@ -875,7 +875,7 @@ index bec6e36..127129b 100644
  // exceptions, debug, shutdown
  
 diff --git a/runtime/xdk/d3d8.cpp b/runtime/xdk/d3d8.cpp
-index cb38363..f5011d4 100644
+index cb38363..c6fab0a 100644
 --- a/runtime/xdk/d3d8.cpp
 +++ b/runtime/xdk/d3d8.cpp
 @@ -159,11 +159,81 @@ uint32_t NewSurface(uint32_t w, uint32_t h, uint32_t fmt, uint32_t bpp) {
@@ -1057,20 +1057,7 @@ index cb38363..f5011d4 100644
  // synchronisation, the renderer never runs behind
  
  HLE_STDCALL(D3D_BlockOnResource, 1) {
-@@ -446,6 +561,12 @@ HLE_STDCALL(D3DDevice_SetGammaRamp, 2) {
- HLE_STDCALL(D3DDevice_SetRenderTarget, 2) {
-     std::lock_guard<std::recursive_mutex> lock(g_lock);
-     uint32_t rt = a[0] ? a[0] : Dev(kDevRenderTarget), zs = a[1];
-+    {
-+        static std::unordered_set<uint64_t> seen;
-+        if (seen.size() < 256 && seen.insert((uint64_t(rt) << 32 | zs) ^ uint64_t(rt ? R32(rt + 4) : 0) << 20 ^ R32(ctx.esp)).second)
-+            LOGI("d3d: SetRenderTarget %08X (data %08X fmt %08X size %08X) depth %08X from %08X", rt, rt ? R32(rt + 4) : 0,
-+                 rt ? R32(rt + 12) : 0, rt ? R32(rt + 16) : 0, zs, R32(ctx.esp));
-+    }
-     AddRef(ctx, rt);
-     uint32_t old_rt = Dev(kDevRenderTarget), old_zs = Dev(kDevDepth);
-     SetDev(kDevRenderTarget, rt);
-@@ -486,7 +607,63 @@ namespace {
+@@ -486,7 +601,63 @@ namespace {
  std::atomic<uint32_t> g_presents{0};
  }  // namespace
  
@@ -1135,23 +1122,7 @@ index cb38363..f5011d4 100644
      app::SplashFirstFrame();
      // handed over from the previous instance: the window opens on the second frame, the first picture with
      // anything drawn over it right after
-@@ -510,6 +687,15 @@ HLE_STDCALL(D3DDevice_Swap, 1) {
-         }
-     }
-     Walk(Dev(kDevPush));  // reports asked for at the end of the frame
-+    {
-+        // a frame drawn into a target that is not the back buffer never shows: log it once per target
-+        uint32_t rt = Dev(kDevRenderTarget), d = rt ? R32(rt + 4) : 0;
-+        static std::unordered_set<uint64_t> seen;
-+        if (d != R32(g_buffers[1] + 4) && seen.size() < 64 && seen.insert(uint64_t(rt) << 32 | d).second)
-+            LOGI("d3d: Swap %u with target %08X (data %08X) while back %08X (data %08X) front %08X (data %08X) "
-+                 "count %u", g_presents.load(), rt, d, g_buffers[1], R32(g_buffers[1] + 4), g_buffers[0],
-+                 R32(g_buffers[0] + 4), g_buffer_count);
-+    }
-     if (g_backend) g_backend->Present(SurfaceOf(g_buffers[1]));
-     app::Pace();
-     // like the XDK, the surfaces stay put and their memory rotates: titles keep back buffer pointers and copy its data
-@@ -525,6 +711,7 @@ HLE_STDCALL(D3DDevice_Swap, 1) {
+@@ -525,6 +696,7 @@ HLE_STDCALL(D3DDevice_Swap, 1) {
      SetDev(kDevSwapCount, n);
      return n;
  }
@@ -1159,16 +1130,7 @@ index cb38363..f5011d4 100644
  
  HLE_STDCALL(D3DDevice_Clear, 6) {
      std::lock_guard<std::recursive_mutex> lock(g_lock);
-@@ -534,6 +721,8 @@ HLE_STDCALL(D3DDevice_Clear, 6) {
- }
- 
- HLE_STDCALL(D3DDevice_CopyRects, 5) {
-+    LOG_FIRST(32, "d3d: CopyRects %08X (data %08X) -> %08X (data %08X), %u rects, from %08X", a[0], a[0] ? R32(a[0] + 4) : 0,
-+              a[3], a[3] ? R32(a[3] + 4) : 0, a[2], R32(ctx.esp));
-     std::lock_guard<std::recursive_mutex> lock(g_lock);
-     if (g_backend) g_backend->Copy(SurfaceOf(a[0]), SurfaceOf(a[3]), a[2], a[1], a[4]);
-     return 0;
-@@ -572,12 +761,12 @@ HLE_FASTCALL(D3DDevice_SetRenderState_Simple, 0) {
+@@ -572,12 +744,12 @@ HLE_FASTCALL(D3DDevice_SetRenderState_Simple, 0) {
  
  HLE_STDCALL(D3DDevice_SetRenderStateNotInline, 2) {
      uint32_t rs = a[0], v = a[1];
@@ -1184,7 +1146,7 @@ index cb38363..f5011d4 100644
      }
      return 0;
  }
-@@ -637,7 +826,8 @@ HLE_STDCALL(D3DDevice_SetTextureState_ColorKeyColor, 2) {
+@@ -637,7 +809,8 @@ HLE_STDCALL(D3DDevice_SetTextureState_ColorKeyColor, 2) {
  HLE_STDCALL(D3DDevice_SetTextureStageStateNotInline, 3) {
      uint32_t stage = a[0] & 3, type = a[1], v = a[2];
      if (type < gpu::kTssCount) {
@@ -1194,7 +1156,7 @@ index cb38363..f5011d4 100644
          W32(kTextureState + (stage * kStageStates + type) * 4, v);
      }
      return 0;
-@@ -803,6 +993,8 @@ HLE_STDCALL(D3DDevice_SetVertexShader, 1) {
+@@ -803,6 +976,8 @@ HLE_STDCALL(D3DDevice_SetVertexShader, 1) {
      std::lock_guard<std::recursive_mutex> lock(g_lock);
      uint32_t h = a[0];
      g_state.vs_handle = h;
@@ -1203,7 +1165,7 @@ index cb38363..f5011d4 100644
      g_state.vs = nullptr;
      if (h & 1) {
          auto it = g_vs.find(h);
-@@ -876,6 +1068,8 @@ HLE_STDCALL(D3DDevice_DeletePixelShader, 1) {
+@@ -876,6 +1051,8 @@ HLE_STDCALL(D3DDevice_DeletePixelShader, 1) {
  
  HLE_STDCALL(D3DDevice_SetPixelShader, 1) {
      std::lock_guard<std::recursive_mutex> lock(g_lock);
@@ -1212,7 +1174,7 @@ index cb38363..f5011d4 100644
      g_state.ps = nullptr;
      if (!a[0]) return 0;
      auto it = g_ps.find(a[0]);
-@@ -929,10 +1123,16 @@ HLE_STDCALL(D3DDevice_SetPixelShaderConstant, 3) {
+@@ -929,10 +1106,16 @@ HLE_STDCALL(D3DDevice_SetPixelShaderConstant, 3) {
  
  // drawing
  
@@ -1229,7 +1191,7 @@ index cb38363..f5011d4 100644
      if (g_backend) g_backend->Draw(g_state, a[0], a[1], a[2], nullptr);
      return 0;
  }
-@@ -942,6 +1142,9 @@ HLE_STDCALL(D3DDevice_DrawIndexedVertices, 3) {
+@@ -942,6 +1125,9 @@ HLE_STDCALL(D3DDevice_DrawIndexedVertices, 3) {
      Walk(Dev(kDevPush));
      SyncDeferred();
      const uint8_t* indices = a[2] ? static_cast<const uint8_t*>(HostPtr(a[2])) : nullptr;
@@ -1239,7 +1201,7 @@ index cb38363..f5011d4 100644
      if (g_backend) g_backend->Draw(g_state, a[0], 0, a[1], indices);
      return 0;
  }
-@@ -983,6 +1186,118 @@ void DrawUp(uint32_t prim, uint32_t count, const void* vertices, uint32_t stride
+@@ -983,6 +1169,118 @@ void DrawUp(uint32_t prim, uint32_t count, const void* vertices, uint32_t stride
      g_state.streams[0] = stream;
  }
  
@@ -1360,10 +1322,10 @@ index cb38363..f5011d4 100644
      if (g_state.vs_handle & 1) return g_state.vs ? g_state.vs->stream_stride[0] : 0;
 diff --git a/runtime/xdk/fibers.cpp b/runtime/xdk/fibers.cpp
 new file mode 100644
-index 0000000..58df95d
+index 0000000..265d580
 --- /dev/null
 +++ b/runtime/xdk/fibers.cpp
-@@ -0,0 +1,129 @@
+@@ -0,0 +1,127 @@
 +// XAPI fibers on host fibers. XAPI's SwitchToFiber swaps the guest stack pointer and returns on the other fiber's
 +// stack, which recompiled code cannot follow: its returns are host returns. Each guest fiber gets a host fiber here,
 +// SwitchToFiber saves the registers a call keeps and the exception list, switches the host fiber and puts back the
@@ -1444,7 +1406,6 @@ index 0000000..58df95d
 +    fb.ctx = &ctx;
 +    fb.host = CreateFiberEx(0x10000, kHostStack, FIBER_FLAG_FLOAT_SWITCH, FiberMain, reinterpret_cast<void*>(uintptr_t(f)));
 +    if (!fb.host) LOGE("xapi: CreateFiberEx failed (%lu)", GetLastError());
-+    LOGI("xapi: fiber %08X runs %08X (%08X)", f, start, param);
 +}
 +
 +// DeleteFiber(fiber): the library frees the guest stack
@@ -1481,7 +1442,6 @@ index 0000000..58df95d
 +    me.seh = R32(ctx.fs_base);
 +    to.ctx = &ctx;
 +    W32(t_block + 4, target);
-+    LOG_FIRST(32, "xapi: SwitchToFiber %08X -> %08X", cur, target);
 +    ::SwitchToFiber(to.host);
 +    // back on this fiber
 +    ctx.ebx = me.ebx;

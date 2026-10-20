@@ -14,11 +14,11 @@ kernel, Direct3D 8 on a Direct3D 12 renderer and DirectSound on XAudio2.
 
 ## Status
 
-- Boots, shows the legal screens and runs the attract mode demo fights in every stage
-  tested so far, mostly at 60 FPS.
-- Snow (point sprites), planar shadows and environment mapped surfaces render like on the
-  console.
-- Audio, menus and full matches with a controller still need testing.
+- Playable: menus, character select, matches and Story mode up to and including the final boss,
+  mostly at 60 FPS, with keyboard / mouse or a controller.
+- Stage effects (snow, planar shadows, environment maps, the final stage's afterimage) render
+  like on the console.
+- Not tested yet: online play and every mode and stage.
 
 Tested with **Dead or Alive 3 (USA)**, title ID `54430001`, `default.xbe` SHA-1
 `5dda6ba2714f377ba89f28d6828f75faace07038`.
