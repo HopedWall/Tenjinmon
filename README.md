@@ -42,6 +42,10 @@ Tested with **Dead or Alive 3 (USA)**, title ID `54430001`, `default.xbe` SHA-1
 - **Game**: the game (the disc image `.iso` itself or the folder with `default.xbe`), the
   data folder (`Documents\Tenjinmon` by default: the game's settings, the saves in `hdd`,
   logs and captures) and the game executable.
+  *Install the booster disc's costumes* adds the 25 costumes of the *Dead or Alive 3 Booster Disc*
+  from your copy of it (its disc image, or the folder with its files): like the disc's own
+  installer, it copies each costume's two files from the disc's `loadfile.afs` into the game's
+  title data (`hdd\E\TDATA\54430001`), where the game looks for `<name>??.*` at boot.
 - **Controls**: controller remapping (each Xbox control can take another physical control)
   and keyboard / mouse button bindings with alternative keys; keyboard and mouse drive
   controller 1 while the game window has the focus.

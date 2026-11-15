@@ -8,6 +8,7 @@ public sealed class MainForm : Form
 {
     private const string GameProcess = "DOA3";
     private const string GameExeName = "DOA3.exe";
+    private const string TitleId = "54430001";  // the game's folder in the hard disk's TDATA and UDATA
 
     private static readonly (string Label, string Value)[] DisplayModes =
     {
@@ -286,6 +287,12 @@ public sealed class MainForm : Form
             "itself or the folder with the game files (default.xbe and the .afs and .sfd files). The data " +
             "folder holds the game's settings, the saves (in hdd), the logs and the frame captures; it is " +
             "created on first launch."));
+        var booster = new Button { Text = "Install the booster disc's costumes...", AutoSize = true };
+        booster.Click += (_, _) => InstallBoosterDisc();
+        AddRow(grid, "", booster);
+        AddRow(grid, null, Note(
+            "Adds the 25 costumes of the Dead or Alive 3 booster disc from your copy of it (its disc image, " +
+            "or default.xbe in the folder with its files). They follow each character's own costumes."));
 
         page.Controls.Add(grid);
         return page;
@@ -508,6 +515,33 @@ public sealed class MainForm : Form
 
     private string? EffectiveGameExecutable() =>
         string.IsNullOrWhiteSpace(_settings.GameExecutable) ? DefaultGameExecutable() : _settings.GameExecutable;
+
+    /// <summary>Copies the booster disc's costumes into the game's title data, where the game looks for them.</summary>
+    private void InstallBoosterDisc()
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = "Booster disc: its disc image, or default.xbe in the folder with its files",
+            Filter = "Disc image or default.xbe|*.iso;default.xbe|All files|*.*",
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        string titleData = Path.Combine(SaveFolder(), "TDATA", TitleId);
+        try
+        {
+            UseWaitCursor = true;
+            int count = BoosterDisc.Install(dialog.FileName, titleData);
+            MessageBox.Show(this, $"{count} costumes installed in{System.Environment.NewLine}{titleData}", Text, MessageBoxButtons.OK,
+                            MessageBoxIcon.Information);
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, e.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            UseWaitCursor = false;
+        }
+    }
 
     private static string BackupRoot() => Path.Combine(AppPaths.DataFolder, "save_backups");
 
