@@ -11,6 +11,7 @@ bool one_hit_ko = false;
 bool full_health = false;
 bool play_genra = false;
 bool omega_stage = false;
+bool style_costumes = false;
 }  // namespace cheats
 
 namespace {
@@ -36,7 +37,8 @@ const app::GameInfo app::kGame = {
                  {"cheat_one_hit_ko", &cheats::one_hit_ko, nullptr},
                  {"cheat_full_health", &cheats::full_health, nullptr},
                  {"cheat_play_genra", &cheats::play_genra, nullptr},
-                 {"cheat_omega_stage", &cheats::omega_stage, nullptr}},  // game settings kept in the settings file
+                 {"cheat_omega_stage", &cheats::omega_stage, nullptr},
+                 {"cheat_style_costumes", &cheats::style_costumes, nullptr}},  // game settings kept in the settings file
     .load = controls::Load,                      // reads more from the settings file's toml::table
     .save = controls::Save,                      // writes more into it
     .init = Init,                         // after the settings load, before the window and boot

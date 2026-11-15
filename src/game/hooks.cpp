@@ -10,6 +10,7 @@
 #define NOMINMAX
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -279,4 +280,87 @@ void OmegaStageNotes() {
         auto* stage = static_cast<uint8_t*>(kernel::HostPtr(kSlotStage + slot));
         if (*stage >= kFirstStage && *stage <= kLastStage) *stage = kOmegaStage;
     }
+}
+
+// Costumes and styles. A character (0 to 24) has up to 0x36806C[character] costumes, of which the save unlocks
+// 0x487806[0x309CB8[character]], and each costume has one to four styles (hair and the like, chosen with X and Y on
+// the select screen): their numbers are the bytes at *(0x3680F0 + character * 4), and the models of every costume and
+// style follow each other in the list at *(0x368088 + character * 4). Costumes past these are extra ones (0x7FB70).
+// The select screen goes through five functions only; what a fight keeps is the model. The style_costumes cheat makes
+// every style a costume of its own for them: costume n is then the n-th model of the list.
+namespace {
+struct Styles {
+    int costumes = 0;  // unlocked costumes
+    int models = 0;    // their styles, all together
+    uint8_t count[4] = {};
+    explicit Styles(uint8_t character) {
+        constexpr uint32_t kUnlockIndex = 0x309CB8, kUnlocked = 0x487806, kCostumes = 0x36806C, kStyleCounts = 0x3680F0;
+        constexpr uint8_t kLastCharacter = 24;
+        if (character > kLastCharacter) return;
+        auto byte = [](uint32_t va) { return *static_cast<uint8_t*>(kernel::HostPtr(va)); };
+        costumes = std::min({int(byte(kUnlocked + byte(kUnlockIndex + character))), int(byte(kCostumes + character)), 4});
+        uint32_t list = kernel::R32(kStyleCounts + character * 4);
+        for (int c = 0; c < costumes; c++) models += count[c] = byte(list + c);
+    }
+};
+uint8_t& ByteArgument(X86Context& ctx, int index) {  // on entry
+    return *static_cast<uint8_t*>(kernel::HostPtr(ctx.esp + 4 + 4 * index));
+}
+void ReturnByte(X86Context& ctx, int value) { ctx.eax = (ctx.eax & ~0xFFu) | uint8_t(value); }
+}  // namespace
+
+// (character): the costumes the dice draws from
+X86_EXTERN_FUNC(__imp__sub_000C7CE0);
+X86_FUNC(sub_000C7CE0) {
+    Styles styles(ByteArgument(ctx, 0));
+    __imp__sub_000C7CE0(ctx, base);
+    if (cheats::style_costumes && styles.models) ReturnByte(ctx, styles.models);
+}
+// (character): the costumes the select screen offers, extra ones included
+X86_EXTERN_FUNC(__imp__sub_000C8140);
+X86_FUNC(sub_000C8140) {
+    Styles styles(ByteArgument(ctx, 0));
+    __imp__sub_000C8140(ctx, base);
+    if (cheats::style_costumes && styles.models) ReturnByte(ctx, uint8_t(ctx.eax) - styles.costumes + styles.models);
+}
+// (character, costume): the styles of a costume
+X86_EXTERN_FUNC(__imp__sub_000C7CB0);
+X86_FUNC(sub_000C7CB0) {
+    Styles styles(ByteArgument(ctx, 0));
+    __imp__sub_000C7CB0(ctx, base);
+    if (cheats::style_costumes && styles.models) ReturnByte(ctx, 1);
+}
+// (character, costume, style): the model
+X86_EXTERN_FUNC(__imp__sub_000C81B0);
+X86_FUNC(sub_000C81B0) {
+    if (Styles styles(ByteArgument(ctx, 0)); cheats::style_costumes && styles.models) {
+        uint8_t &costume = ByteArgument(ctx, 1), &style = ByteArgument(ctx, 2);
+        int n = costume;
+        if (n >= styles.models) {
+            costume = uint8_t(n - styles.models + styles.costumes);  // an extra costume
+        } else {
+            int c = 0;
+            while (n >= styles.count[c]) n -= styles.count[c++];
+            costume = uint8_t(c), style = uint8_t(n);
+        }
+    }
+    __imp__sub_000C81B0(ctx, base);
+}
+// (character, model, style out): the costume of a model
+X86_EXTERN_FUNC(__imp__sub_000C8290);
+X86_FUNC(sub_000C8290) {
+    Styles styles(ByteArgument(ctx, 0));
+    uint32_t style_out = kernel::R32(ctx.esp + 12);
+    __imp__sub_000C8290(ctx, base);
+    if (!cheats::style_costumes || !styles.models) return;
+    auto* style = static_cast<uint8_t*>(kernel::HostPtr(style_out));
+    int costume = uint8_t(ctx.eax);
+    if (costume >= styles.costumes) {
+        ReturnByte(ctx, costume - styles.costumes + styles.models);
+        return;
+    }
+    int n = *style;
+    for (int c = 0; c < costume; c++) n += styles.count[c];
+    ReturnByte(ctx, n);
+    *style = 0;
 }

@@ -54,6 +54,8 @@ Tested with **Dead or Alive 3 (USA)**, title ID `54430001`, `default.xbe` SHA-1
   *Play as Genra* makes the character select's random (dice) choice pick Genra, the final boss
   (character 18), who is not on the select screen. His spells belong to the code of Omega's stage, so
   they work only there. *Fight on Omega's stage* makes every fight use that stage (stage 73).
+  *Alternative styles as separate costumes* turns every style of a costume (hair and the like, X and Y
+  on the select screen) into a costume of its own.
 - **Advanced**: detailed log (on by default; `logs` keeps the last three runs as `doa3.log`,
   `doa3.1.log` and `doa3.2.log`) and F3 frame captures for bug reports, extra options and the
   command line used.

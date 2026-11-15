@@ -9,6 +9,8 @@ extern bool one_hit_ko;
 extern bool play_genra;
 // every fight takes place on Omega's stage (Genra's spells exist only there)
 extern bool omega_stage;
+// every style of a costume (X and Y on the select screen) is a costume of its own
+extern bool style_costumes;
 // player 1 keeps full health
 extern bool full_health;
 }  // namespace cheats

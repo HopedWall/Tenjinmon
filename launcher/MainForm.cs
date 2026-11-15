@@ -75,6 +75,7 @@ public sealed class MainForm : Form
     private readonly CheckBox _fullHealth = new() { Text = "Player 1 always at full health", AutoSize = true };
     private readonly CheckBox _playGenra = new() { Text = "Play as Genra: the random (dice) choice picks him", AutoSize = true };
     private readonly CheckBox _omegaStage = new() { Text = "Fight on Omega's stage", AutoSize = true };
+    private readonly CheckBox _styleCostumes = new() { Text = "Alternative styles as separate costumes", AutoSize = true };
     private readonly CheckBox _backupSave = new() { Text = "Back up the save data before launching with cheats", AutoSize = true };
 
     // Advanced
@@ -320,6 +321,10 @@ public sealed class MainForm : Form
             "may not expect him (for example Story mode's ending)."));
         AddRow(grid, null, _omegaStage);
         AddRow(grid, null, Note("Every fight takes place on the final boss's stage, which the select screen never offers."));
+        AddRow(grid, null, _styleCostumes);
+        AddRow(grid, null, Note(
+            "The styles of a costume (hair and the like, X and Y on the select screen) each become a costume of " +
+            "their own, so the costume choice and the random pick go through all of them."));
 
         page.Controls.Add(grid);
         return page;
@@ -379,6 +384,7 @@ public sealed class MainForm : Form
             _fullHealth.Checked = s.FullHealth;
             _playGenra.Checked = s.PlayGenra;
             _omegaStage.Checked = s.OmegaStage;
+            _styleCostumes.Checked = s.StyleCostumes;
             _backupSave.Checked = s.BackupSaveBeforeCheats;
 
             _debugLog.Checked = s.DebugLog;
@@ -413,6 +419,7 @@ public sealed class MainForm : Form
         s.FullHealth = _fullHealth.Checked;
         s.PlayGenra = _playGenra.Checked;
         s.OmegaStage = _omegaStage.Checked;
+        s.StyleCostumes = _styleCostumes.Checked;
         s.BackupSaveBeforeCheats = _backupSave.Checked;
 
         s.DebugLog = _debugLog.Checked;

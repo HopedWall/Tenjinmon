@@ -45,6 +45,8 @@ public sealed class Settings
     public bool PlayGenra { get; set; } = false;
     /// <summary>cheat_omega_stage: every fight takes place on Omega's stage.</summary>
     public bool OmegaStage { get; set; } = false;
+    /// <summary>cheat_style_costumes: every style of a costume is a costume of its own.</summary>
+    public bool StyleCostumes { get; set; } = false;
     public bool BackupSaveBeforeCheats { get; set; } = true;
 
     // Advanced
@@ -102,6 +104,7 @@ public sealed class Settings
         Line("cheat_full_health", FullHealth ? "true" : "false");
         Line("cheat_play_genra", PlayGenra ? "true" : "false");
         Line("cheat_omega_stage", OmegaStage ? "true" : "false");
+        Line("cheat_style_costumes", StyleCostumes ? "true" : "false");
         foreach (string line in ControlsPage.TomlLines(this)) text.Append(line).Append('\n');
         return text.ToString();
     }
