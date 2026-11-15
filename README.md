@@ -52,8 +52,8 @@ Tested with **Dead or Alive 3 (USA)**, title ID `54430001`, `default.xbe` SHA-1
   boss of Story mode; F5 toggles it while playing) and *Player 1 always at full health* restores
   player 1's health after every hit. Player n's health is the int16 at `0x484C68 + n * 0x68`.
   *Play as Genra* makes the character select's random (dice) choice pick Genra, the final boss
-  (character 18), who is not on the select screen; his spells only play their animation.
-  *Genra keeps the boss fight's camera and flow* leaves the final boss fight's presentation on.
+  (character 18), who is not on the select screen. His spells belong to the code of Omega's stage, so
+  they work only there. *Fight on Omega's stage* makes every fight use that stage (stage 73).
 - **Advanced**: detailed log (on by default; `logs` keeps the last three runs as `doa3.log`,
   `doa3.1.log` and `doa3.2.log`) and F3 frame captures for bug reports, extra options and the
   command line used.

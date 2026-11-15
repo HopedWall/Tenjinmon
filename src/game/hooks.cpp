@@ -90,11 +90,13 @@ void HealthCheats() {
 // End of a frame (Present, 0x153EF0). The Ein cheat sets the save's unlock flag at 0x488837 every frame, so it holds
 // after the save is loaded; the game writes it into DOA3SAVE.DAT the next time it saves. The flag is the one
 // 0x84EF1 sets when Hayate's ranking name is EIN.
+void OmegaStageNotes();
 X86_EXTERN_FUNC(__imp__sub_00153EF0);
 X86_FUNC(sub_00153EF0) {
     constexpr uint32_t kEinUnlocked = 0x488837;
     if (cheats::unlock_ein) *static_cast<uint8_t*>(kernel::HostPtr(kEinUnlocked)) = 1;
     HealthCheats();
+    OmegaStageNotes();
     __imp__sub_00153EF0(ctx, base);
 }
 
@@ -129,13 +131,12 @@ X86_FUNC(sub_000C7BE0) {
 // Fight flow, once a frame per fighter (0x2BED0): a match with character 18 on either side becomes the boss fight
 // (state 0x15 at +0xAF8 of every fighter), which expects the boss as the computer's player 2 and never hands player 1
 // the controls. With player 1 as Genra (and not player 2) the call sees player 1 as the character the dice really
-// drew, so the match runs as a normal one; player 1 is Genra again from the function's first call. The
-// genra_boss_mode cheat keeps the boss fight (its camera and flow) instead.
+// drew, so the match runs as a normal one; player 1 is Genra again from the function's first call.
 X86_EXTERN_FUNC(__imp__sub_0002BED0);
 X86_FUNC(sub_0002BED0) {
     auto* p1 = static_cast<uint8_t*>(kernel::HostPtr(kP1Character));
     auto* p2 = static_cast<uint8_t*>(kernel::HostPtr(kP1Character + kPlayerStride));
-    bool hide = cheats::play_genra && !cheats::genra_boss_mode && *p1 == kGenraCharacter && *p2 != kGenraCharacter;
+    bool hide = cheats::play_genra && *p1 == kGenraCharacter && *p2 != kGenraCharacter;
     if (hide) *p1 = g_dice_pick, g_flow_hidden = true;
     __imp__sub_0002BED0(ctx, base);
     if (hide) *p1 = kGenraCharacter, g_flow_hidden = false;
@@ -180,4 +181,102 @@ X86_EXTERN_FUNC(__imp__sub_000200A0);
 X86_FUNC(sub_000200A0) {
     RestoreGenra(g_genra_hidden);  // the check is behind: the buttons do his moves, spells included
     __imp__sub_000200A0(ctx, base);
+}
+
+// Genra's spells belong to the code of Omega's stage (stage 73, 0xE9960 to 0xF0800): its per-frame update (0xF0750)
+// starts them from his moves, 0xEA2C0 tests their hits, 0xEB280 and 0xEB6C0 serve the fight code and 0xEE200 sets the
+// stage up. Each of its functions looks for the side of character 18 and gives up when that side is on a controller
+// (byte +0 of the player block, 19 places), so a player's Genra only plays the animations. For these calls a human
+// Genra counts as the computer's.
+namespace {
+struct ComputerGenra {
+    uint8_t* human[2] = {};
+    uint8_t shown = 0;  // the dice's pick, while player 1 shows it to the boss checks
+    ComputerGenra() {
+        if (!cheats::play_genra) return;
+        if (g_flow_hidden || g_genra_hidden) {
+            auto* p1 = static_cast<uint8_t*>(kernel::HostPtr(kP1Character));
+            shown = *p1, *p1 = kGenraCharacter;
+        }
+        for (int p = 0; p < 2; p++) {
+            auto* blk = static_cast<uint8_t*>(kernel::HostPtr(kP1Character - 1 + p * kPlayerStride));
+            if (blk[1] == kGenraCharacter && blk[0] == 1) human[p] = blk, blk[0] = 0;
+        }
+    }
+    ~ComputerGenra() {
+        for (uint8_t* h : human)
+            if (h) *h = 1;
+        if (g_flow_hidden || g_genra_hidden) *static_cast<uint8_t*>(kernel::HostPtr(kP1Character)) = shown;
+    }
+};
+}  // namespace
+#define GENRA_STAGE_FUNC(name)            \
+    X86_EXTERN_FUNC(__imp__##name);       \
+    X86_FUNC(name) {                      \
+        ComputerGenra computer;           \
+        __imp__##name(ctx, base);         \
+    }
+GENRA_STAGE_FUNC(sub_000F0750)
+GENRA_STAGE_FUNC(sub_000EA2C0)
+GENRA_STAGE_FUNC(sub_000EB280)
+GENRA_STAGE_FUNC(sub_000EB6C0)
+GENRA_STAGE_FUNC(sub_000EE200)
+
+// Stages. The loader keeps two stage slots (the current one is byte 0x48E611, a mode loads the next fight's stage
+// into the other while the current fight runs) and the game notes each slot's stage at 0x484D74 + slot. Every load
+// goes through 0x80BD0(0, kind, slot, id, 0, 0) with kind 2 for a stage, or through 0x7F150, 0x7F410 and 0x7E3D0;
+// 0x7EF60, 0x7EDE0 and 0x7EC00 tell where a stage is and whether it is loaded; 0x72E60 gives the current fight's
+// stage (the select screen's choice, Story mode's list or a mode's fixed stage). The omega_stage cheat turns every
+// stage into Omega's (73, which the select screen never offers), where Genra's spells work: in the loads, in the
+// lookups and, once a frame, in the slots' notes.
+namespace {
+constexpr uint8_t kOmegaStage = 73, kFirstStage = 52, kLastStage = 77;
+constexpr uint32_t kSlotStage = 0x484D74, kLoaderSlots = 0x4A108E;
+// Only in a game mode (byte 0x48A528, 0 before one is chosen): the opening's scripted scenes keep their stages, and
+// so does the attract demo (0x50380, byte 0x48E620 set while it runs), which sets its stage up in a reduced way (as
+// stage 50) that the code of Omega's stage does not survive.
+bool OmegaStage() {
+    constexpr uint32_t kGameMode = 0x48A528, kAttract = 0x48E620;
+    return cheats::omega_stage && *static_cast<uint8_t*>(kernel::HostPtr(kGameMode)) &&
+           !*static_cast<uint8_t*>(kernel::HostPtr(kAttract));
+}
+}  // namespace
+X86_EXTERN_FUNC(__imp__sub_00080BD0);
+X86_FUNC(sub_00080BD0) {
+    constexpr uint32_t kStageLoad = 2;
+    if (OmegaStage() && uint8_t(kernel::R32(ctx.esp + 8)) == kStageLoad)
+        *static_cast<uint8_t*>(kernel::HostPtr(ctx.esp + 16)) = kOmegaStage;
+    __imp__sub_00080BD0(ctx, base);
+}
+// the stage argument of a guest function, at esp + offset on entry; a negative one means no stage and stays
+void OmegaStageArgument(X86Context& ctx, uint32_t offset) {
+    auto* stage = static_cast<int8_t*>(kernel::HostPtr(ctx.esp + offset));
+    if (OmegaStage() && *stage >= 0) *stage = int8_t(kOmegaStage);
+}
+#define OMEGA_STAGE_FUNC(name, offset) \
+    X86_EXTERN_FUNC(__imp__##name);    \
+    X86_FUNC(name) {                   \
+        OmegaStageArgument(ctx, offset); \
+        __imp__##name(ctx, base);      \
+    }
+OMEGA_STAGE_FUNC(sub_0007EF60, 4)  // (stage): the slot that holds it or is loading it
+OMEGA_STAGE_FUNC(sub_0007EDE0, 4)  // (stage): the slot that holds it
+OMEGA_STAGE_FUNC(sub_0007EC00, 8)  // (slot, stage): the slot holds it, loaded
+OMEGA_STAGE_FUNC(sub_0007F410, 4)  // (stage): notes it for the slot that holds it, or asks for the load
+OMEGA_STAGE_FUNC(sub_0007F150, 8)  // (slot, stage): notes it and asks for the load
+OMEGA_STAGE_FUNC(sub_0007E3D0, 8)  // (slot, stage): asks for the load
+X86_EXTERN_FUNC(__imp__sub_00072E60);
+X86_FUNC(sub_00072E60) {
+    __imp__sub_00072E60(ctx, base);
+    if (OmegaStage()) ctx.eax = (ctx.eax & ~0xFFu) | kOmegaStage;
+}
+void OmegaStageNotes() {
+    if (!OmegaStage()) return;
+    for (int slot = 0; slot < 2; slot++) {
+        // the loader's record of the slot: a load is pending, its stage, the stage it holds
+        auto* loader = static_cast<uint8_t*>(kernel::HostPtr(kLoaderSlots + slot * 3));
+        if ((loader[0] ? loader[1] : loader[2]) != kOmegaStage) continue;  // not one of the loads above
+        auto* stage = static_cast<uint8_t*>(kernel::HostPtr(kSlotStage + slot));
+        if (*stage >= kFirstStage && *stage <= kLastStage) *stage = kOmegaStage;
+    }
 }

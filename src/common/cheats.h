@@ -7,8 +7,8 @@ extern bool unlock_ein;
 extern bool one_hit_ko;
 // the character select dice gives Genra
 extern bool play_genra;
-// playing as Genra keeps the final boss fight's camera and flow
-extern bool genra_boss_mode;
+// every fight takes place on Omega's stage (Genra's spells exist only there)
+extern bool omega_stage;
 // player 1 keeps full health
 extern bool full_health;
 }  // namespace cheats
