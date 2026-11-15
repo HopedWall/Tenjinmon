@@ -41,6 +41,10 @@ public sealed class Settings
     public bool OneHitKo { get; set; } = false;
     /// <summary>cheat_full_health: player 1 keeps full health.</summary>
     public bool FullHealth { get; set; } = false;
+    /// <summary>cheat_play_genra: the character select dice picks Genra.</summary>
+    public bool PlayGenra { get; set; } = false;
+    /// <summary>cheat_genra_boss_mode: playing as Genra keeps the boss fight's camera and flow.</summary>
+    public bool GenraBossMode { get; set; } = false;
     public bool BackupSaveBeforeCheats { get; set; } = true;
 
     // Advanced
@@ -96,6 +100,8 @@ public sealed class Settings
         Line("cheat_unlock_ein", UnlockEin ? "true" : "false");
         Line("cheat_one_hit_ko", OneHitKo ? "true" : "false");
         Line("cheat_full_health", FullHealth ? "true" : "false");
+        Line("cheat_play_genra", PlayGenra ? "true" : "false");
+        Line("cheat_genra_boss_mode", GenraBossMode ? "true" : "false");
         foreach (string line in ControlsPage.TomlLines(this)) text.Append(line).Append('\n');
         return text.ToString();
     }

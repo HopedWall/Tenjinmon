@@ -5,6 +5,10 @@ namespace cheats {
 extern bool unlock_ein;
 // player 2 goes down in one hit, for reaching the final boss of Story mode quickly (F5 toggles it while playing)
 extern bool one_hit_ko;
+// the character select dice gives Genra
+extern bool play_genra;
+// playing as Genra keeps the final boss fight's camera and flow
+extern bool genra_boss_mode;
 // player 1 keeps full health
 extern bool full_health;
 }  // namespace cheats

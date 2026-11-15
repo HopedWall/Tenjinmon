@@ -73,6 +73,8 @@ public sealed class MainForm : Form
     private readonly CheckBox _unlockEin = new() { Text = "Unlock Ein", AutoSize = true };
     private readonly CheckBox _oneHitKo = new() { Text = "Opponent goes down in one hit (F5 toggles it while playing)", AutoSize = true };
     private readonly CheckBox _fullHealth = new() { Text = "Player 1 always at full health", AutoSize = true };
+    private readonly CheckBox _playGenra = new() { Text = "Play as Genra: the random (dice) choice picks him", AutoSize = true };
+    private readonly CheckBox _genraBossMode = new() { Text = "Genra keeps the boss fight's camera and flow", AutoSize = true };
     private readonly CheckBox _backupSave = new() { Text = "Back up the save data before launching with cheats", AutoSize = true };
 
     // Advanced
@@ -311,6 +313,14 @@ public sealed class MainForm : Form
             "mode. Press F5 in the game to turn it off (and on again), for example to fight the boss."));
         AddRow(grid, null, _fullHealth);
         AddRow(grid, null, Note("Player 1's health goes back to full after every hit."));
+        AddRow(grid, null, _playGenra);
+        AddRow(grid, null, Note(
+            "Choose the dice on the character select screen to play as Genra, the final boss, who is not " +
+            "on the select screen. His moves work, his spells only play their animation (the computer " +
+            "casts them). Some modes may not expect him (for example Story mode's ending)."));
+        AddRow(grid, null, _genraBossMode);
+        AddRow(grid, null, Note(
+            "Off: a normal fight. On: the fight runs as the final boss fight does, with its camera."));
 
         page.Controls.Add(grid);
         return page;
@@ -368,6 +378,8 @@ public sealed class MainForm : Form
             _unlockEin.Checked = s.UnlockEin;
             _oneHitKo.Checked = s.OneHitKo;
             _fullHealth.Checked = s.FullHealth;
+            _playGenra.Checked = s.PlayGenra;
+            _genraBossMode.Checked = s.GenraBossMode;
             _backupSave.Checked = s.BackupSaveBeforeCheats;
 
             _debugLog.Checked = s.DebugLog;
@@ -400,6 +412,8 @@ public sealed class MainForm : Form
         s.UnlockEin = _unlockEin.Checked;
         s.OneHitKo = _oneHitKo.Checked;
         s.FullHealth = _fullHealth.Checked;
+        s.PlayGenra = _playGenra.Checked;
+        s.GenraBossMode = _genraBossMode.Checked;
         s.BackupSaveBeforeCheats = _backupSave.Checked;
 
         s.DebugLog = _debugLog.Checked;
