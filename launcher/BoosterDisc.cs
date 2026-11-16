@@ -17,7 +17,7 @@ public static class BoosterDisc
     private const int Sector = 2048;
 
     /// <summary>A file of the disc: a range of a stream.</summary>
-    private sealed record DiscFile(Stream Stream, long Offset, long Length)
+    internal sealed record DiscFile(Stream Stream, long Offset, long Length)
     {
         public byte[] Read(long offset, int count)
         {
@@ -82,7 +82,7 @@ public static class BoosterDisc
     }
 
     /// <summary>The files in the root folder of an Xbox disc image (XDVDFS).</summary>
-    private static Func<string, DiscFile> OpenImage(string path, List<Stream> streams)
+    internal static Func<string, DiscFile> OpenImage(string path, List<Stream> streams)
     {
         var image = File.OpenRead(path);
         streams.Add(image);
@@ -126,10 +126,11 @@ public static class BoosterDisc
     }
 
     /// <summary>An Xbox executable, read by virtual address.</summary>
-    private sealed class Xbe
+    internal sealed class Xbe
     {
         private readonly DiscFile _file;
         private readonly List<(uint Address, uint Size, uint Raw, uint RawSize)> _sections = new();
+        private readonly uint _certificate;  // file offset: the headers are loaded at the image base
 
         public Xbe(DiscFile file)
         {
@@ -137,6 +138,7 @@ public static class BoosterDisc
             byte[] header = file.Read(0, 0x180);
             if (Encoding.ASCII.GetString(header, 0, 4) != "XBEH") throw new InvalidDataException("default.xbe is not an Xbox executable.");
             uint imageBase = BitConverter.ToUInt32(header, 0x104);
+            _certificate = BitConverter.ToUInt32(header, 0x118) - imageBase;
             uint count = BitConverter.ToUInt32(header, 0x11C), table = BitConverter.ToUInt32(header, 0x120) - imageBase;
             if (count > 64) throw new InvalidDataException("default.xbe is not as expected.");
             for (uint i = 0; i < count; i++)
@@ -156,6 +158,9 @@ public static class BoosterDisc
         }
 
         public uint U32(uint address) => BitConverter.ToUInt32(Read(address, 4), 0);
+
+        /// <summary>The title ID in the executable's certificate.</summary>
+        public uint TitleId => BitConverter.ToUInt32(_file.Read(_certificate + 8, 4), 0);
 
         public string Text(uint address)
         {

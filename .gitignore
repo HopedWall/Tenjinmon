@@ -36,3 +36,4 @@ __pycache__/
 # launcher build output
 launcher/bin/
 launcher/obj/
+/assets_eu/

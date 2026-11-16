@@ -6,9 +6,7 @@ namespace Tenjinmon.Launcher;
 /// <summary>Main launcher window: settings tabs plus the Play button.</summary>
 public sealed class MainForm : Form
 {
-    private const string GameProcess = "DOA3";
-    private const string GameExeName = "DOA3.exe";
-    private const string TitleId = "54430001";  // the game's folder in the hard disk's TDATA and UDATA
+    private const string GameExeName = "DOA3.exe";  // the USA release's; GameRelease has every release's
 
     private static readonly (string Label, string Value)[] DisplayModes =
     {
@@ -77,6 +75,8 @@ public sealed class MainForm : Form
     private readonly CheckBox _playGenra = new() { Text = "Play as Genra: the random (dice) choice picks him", AutoSize = true };
     private readonly CheckBox _omegaStage = new() { Text = "Fight on Omega's stage", AutoSize = true };
     private readonly CheckBox _styleCostumes = new() { Text = "Alternative styles as separate costumes", AutoSize = true };
+    private readonly Label _releaseLabel = new() { AutoSize = true };
+    private readonly Button _booster = new() { Text = "Install the booster disc's costumes...", AutoSize = true };
     private readonly CheckBox _backupSave = new() { Text = "Back up the save data before launching with cheats", AutoSize = true };
 
     // Advanced
@@ -277,6 +277,8 @@ public sealed class MainForm : Form
         _gameExe.PlaceholderText = DefaultGameExecutable() ?? GameExeName;
 
         AddRow(grid, "Game (ISO or folder)", GamePicker(_gameFolder));
+        AddRow(grid, "", _releaseLabel);
+        _gameFolder.TextChanged += (_, _) => UpdateRelease();
         AddRow(grid, "Data folder", PathPicker(_dataFolder, folder: true));
         var openData = new LinkLabel { Text = "Open data folder", AutoSize = true };
         openData.LinkClicked += (_, _) => OpenFolder(EffectiveDataFolder());
@@ -287,13 +289,14 @@ public sealed class MainForm : Form
             "itself or the folder with the game files (default.xbe and the .afs and .sfd files). The data " +
             "folder holds the game's settings, the saves (in hdd), the logs and the frame captures; it is " +
             "created on first launch."));
-        var booster = new Button { Text = "Install the booster disc's costumes...", AutoSize = true };
-        booster.Click += (_, _) => InstallBoosterDisc();
-        AddRow(grid, "", booster);
+        _booster.Click += (_, _) => InstallBoosterDisc();
+        AddRow(grid, "", _booster);
         AddRow(grid, null, Note(
-            "Adds the 25 costumes of the Dead or Alive 3 booster disc from your copy of it (its disc image, " +
-            "or default.xbe in the folder with its files). They follow each character's own costumes."));
+            "For the USA release: adds the 25 costumes of the Dead or Alive 3 booster disc from your copy of it " +
+            "(its disc image, or default.xbe in the folder with its files). They follow each character's own " +
+            "costumes. The European release has them already."));
 
+        UpdateRelease();
         page.Controls.Add(grid);
         return page;
     }
@@ -332,6 +335,9 @@ public sealed class MainForm : Form
         AddRow(grid, null, Note(
             "The styles of a costume (hair and the like, X and Y on the select screen) each become a costume of " +
             "their own, so the costume choice and the random pick go through all of them."));
+        AddRow(grid, null, Note(
+            "On the European release, Omega's stage is forced for the first fight of a mode only and the " +
+            "styles option does nothing."));
 
         page.Controls.Add(grid);
         return page;
@@ -493,13 +499,21 @@ public sealed class MainForm : Form
     }
 
     /// <summary>The runtime built into release launchers, or a local build of the project.</summary>
-    private static string? DefaultGameExecutable() =>
-        FindUpwards(GameExeName, Path.Combine("out", "build", "release", GameExeName));
+    private static string? DefaultGameExecutable()
+    {
+        var candidates = new List<string>();
+        foreach (GameRelease release in GameRelease.All)
+        {
+            candidates.Add(release.Executable);
+            candidates.Add(Path.Combine("out", "build", "release", release.Executable));
+        }
+        return FindUpwards(candidates.ToArray());
+    }
 
     /// <summary>An assets folder with default.xbe next to the launcher or above it (a source checkout).</summary>
     private static string? DefaultGameFolder()
     {
-        string? xbe = FindUpwards(Path.Combine("assets", "default.xbe"));
+        string? xbe = FindUpwards(Array.ConvertAll(GameRelease.All, release => Path.Combine(release.AssetsFolder, "default.xbe")));
         return xbe != null ? Path.GetDirectoryName(xbe) : null;
     }
 
@@ -513,19 +527,61 @@ public sealed class MainForm : Form
     private string? EffectiveGameFolder() =>
         string.IsNullOrWhiteSpace(_settings.GameFolder) ? DefaultGameFolder() : _settings.GameFolder;
 
-    private string? EffectiveGameExecutable() =>
-        string.IsNullOrWhiteSpace(_settings.GameExecutable) ? DefaultGameExecutable() : _settings.GameExecutable;
+    /// <summary>
+    /// The executable found or set, or the one of the game's release beside it: each release of the game has its
+    /// own (DOA3.exe for the USA one, DOA3EU.exe for the European one).
+    /// </summary>
+    private string? EffectiveGameExecutable()
+    {
+        string? exe = string.IsNullOrWhiteSpace(_settings.GameExecutable) ? DefaultGameExecutable() : _settings.GameExecutable;
+        GameRelease? release = ReleaseOfGame();
+        if (exe == null || release == null) return exe;
+        string name = Path.GetFileName(exe);
+        bool ours = Array.Exists(GameRelease.All, r => name.Equals(r.Executable, StringComparison.OrdinalIgnoreCase));
+        return ours ? Path.Combine(Path.GetDirectoryName(exe) ?? "", release.Executable) : exe;
+    }
+
+    private string? _releaseGame;
+    private GameRelease? _release;
+
+    /// <summary>Shows which release the game in the Game box is; the booster disc is for the USA one only.</summary>
+    private void UpdateRelease()
+    {
+        string text = _gameFolder.Text.Trim();
+        string? game = text.Length > 0 ? text : DefaultGameFolder();
+        GameRelease? release = GameRelease.Of(game);
+        if (release != null)
+        {
+            _releaseLabel.Text = $"Found: Dead or Alive 3 ({release.Name}), played with {release.Executable}";
+            _releaseLabel.ForeColor = SystemColors.ControlText;
+        }
+        else
+        {
+            _releaseLabel.Text = game == null ? "No game set" : "No supported release of the game found there";
+            _releaseLabel.ForeColor = SystemColors.GrayText;
+        }
+        _booster.Enabled = release != GameRelease.Europe;
+    }
+
+    /// <summary>The release of the game set in the Game tab (read from its default.xbe once per path).</summary>
+    private GameRelease? ReleaseOfGame()
+    {
+        string? game = EffectiveGameFolder();
+        if (game != _releaseGame) (_releaseGame, _release) = (game, GameRelease.Of(game));
+        return _release;
+    }
 
     /// <summary>Copies the booster disc's costumes into the game's title data, where the game looks for them.</summary>
     private void InstallBoosterDisc()
     {
+        if (ReleaseOfGame() == GameRelease.Europe) return;  // it has the costumes already, and no place for these
         using var dialog = new OpenFileDialog
         {
             Title = "Booster disc: its disc image, or default.xbe in the folder with its files",
             Filter = "Disc image or default.xbe|*.iso;default.xbe|All files|*.*",
         };
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
-        string titleData = Path.Combine(SaveFolder(), "TDATA", TitleId);
+        string titleData = Path.Combine(SaveFolder(), "TDATA", GameRelease.Usa.TitleFolder);
         try
         {
             UseWaitCursor = true;
@@ -576,7 +632,9 @@ public sealed class MainForm : Form
         string? exe = EffectiveGameExecutable();
         if (exe == null || !File.Exists(exe))
         {
-            MessageBox.Show(this, $"The game executable ({GameExeName}) was not found. Set \"Game executable\" in the Game tab.",
+            string name = exe != null ? Path.GetFileName(exe) : GameExeName;
+            MessageBox.Show(this, $"The game executable ({name}) was not found. Build it from your copy of the game " +
+                                  "(README, Building from source) or set \"Game executable\" in the Game tab.",
                             Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
@@ -587,7 +645,7 @@ public sealed class MainForm : Form
                             Text, MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
-        if (Process.GetProcessesByName(GameProcess).Length > 0)
+        if (Array.Exists(GameRelease.All, r => Process.GetProcessesByName(Path.GetFileNameWithoutExtension(r.Executable)).Length > 0))
         {
             MessageBox.Show(this, "The game is already running.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;

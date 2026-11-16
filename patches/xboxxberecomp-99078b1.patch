@@ -875,10 +875,10 @@ index bec6e36..127129b 100644
  // exceptions, debug, shutdown
  
 diff --git a/runtime/xdk/d3d8.cpp b/runtime/xdk/d3d8.cpp
-index cb38363..c6fab0a 100644
+index cb38363..d644c60 100644
 --- a/runtime/xdk/d3d8.cpp
 +++ b/runtime/xdk/d3d8.cpp
-@@ -159,11 +159,81 @@ uint32_t NewSurface(uint32_t w, uint32_t h, uint32_t fmt, uint32_t bpp) {
+@@ -159,11 +159,100 @@ uint32_t NewSurface(uint32_t w, uint32_t h, uint32_t fmt, uint32_t bpp) {
      return hdr;
  }
  
@@ -922,6 +922,25 @@ index cb38363..c6fab0a 100644
 +    if (rs < kImageRsMax) return rs + 22;
 +    return kNoRs;
 +}
++#elif defined(XDK_RenderStates) && XDK_RenderStates == 4134
++// XDK 4134: the same simple states as 3925, the deferred ones up to SwapFilter (116), then every complex state but
++// SampleAlpha (PSTextureModes 117 to LineWidth 138, Dxt1NoiseEnable 139 to DoNotCullUncompressed 145)
++constexpr uint32_t kImageRsDeferredFirst = 82, kImageRsMax = 146;
++constexpr uint32_t ImageRs(uint32_t rs) {
++    if (rs < gpu::kRsDeferredFirst) return rs < kImageRsDeferredFirst ? rs : kNoRs;
++    if (rs < 127) return rs - 10;
++    if (rs < gpu::kRsComplexFirst) return kNoRs;
++    if (rs < gpu::kRsSampleAlpha) return rs - 19;
++    if (rs > gpu::kRsSampleAlpha && rs < gpu::kRsMax) return rs - 20;
++    return kNoRs;
++}
++constexpr uint32_t SdkRs(uint32_t rs) {
++    if (rs < kImageRsDeferredFirst) return rs;
++    if (rs < 117) return rs + 10;
++    if (rs < 139) return rs + 19;
++    if (rs < kImageRsMax) return rs + 20;
++    return kNoRs;
++}
 +#else
 +constexpr uint32_t kImageRsDeferredFirst = gpu::kRsDeferredFirst, kImageRsMax = gpu::kRsMax;
 +constexpr uint32_t ImageRs(uint32_t rs) { return rs; }
@@ -962,7 +981,7 @@ index cb38363..c6fab0a 100644
  }
  
  float ZScale(const gpu::Surface& zs) {
-@@ -196,7 +266,7 @@ void UpdateViewportConstants() {
+@@ -196,7 +285,7 @@ void UpdateViewportConstants() {
  
  void SetComplex(uint32_t rs, uint32_t v) {
      g_state.rs[rs] = v;
@@ -971,7 +990,7 @@ index cb38363..c6fab0a 100644
  }
  
  // The library's default render and texture stage states; its pushes land in the scratch buffer
-@@ -225,11 +295,17 @@ void VerticalBlank(X86Context& ctx) {
+@@ -225,11 +314,17 @@ void VerticalBlank(X86Context& ctx) {
          ObjectRef event = FromPointer(kDevice + XDK_CDevice_VBlankEvent);
          SetEvent(*event);
          if (uint32_t callback = Dev(XDK_CDevice_VBlankCallback)) {
@@ -989,7 +1008,7 @@ index cb38363..c6fab0a 100644
          }
          shown = swaps;
          // the title clears the event in its own memory before a wait, which the host object does not see
-@@ -256,8 +332,7 @@ HLE_STDCALL(Direct3D_CreateDevice, 6) {
+@@ -256,8 +351,7 @@ HLE_STDCALL(Direct3D_CreateDevice, 6) {
      XDK_REQUIRE("d3d", XDK_KEY(CDevice_Push), XDK_KEY(CDevice_PushThreshold), XDK_KEY(CDevice_BaseVertex),
                  XDK_KEY(CDevice_IndexBuffer), XDK_KEY(CDevice_ZScale), XDK_KEY(CDevice_SuperSampleX),
                  XDK_KEY(CDevice_SuperSampleY), XDK_KEY(CDevice_Transforms), XDK_KEY(CDevice_Textures),
@@ -999,7 +1018,7 @@ index cb38363..c6fab0a 100644
                  XDK_KEY(DirtyFlags_Texture), XDK_KEY(TextureState_Stage), XDK_KEY(Stream_Size),
                  XDK_KEY(Stream_Stride), XDK_KEY(Stream_Buffer));
      std::lock_guard<std::recursive_mutex> lock(g_lock);
-@@ -289,8 +364,9 @@ HLE_STDCALL(Direct3D_CreateDevice, 6) {
+@@ -289,8 +383,9 @@ HLE_STDCALL(Direct3D_CreateDevice, 6) {
      g_state.viewport = {0, 0, w, h, 0.0f, 1.0f};
      SetDev(kDevRenderTarget, g_buffers[1]);
      SetDev(kDevDepth, g_depth);
@@ -1011,7 +1030,7 @@ index cb38363..c6fab0a 100644
      float one = 1.0f, zs = g_depth && (R32(g_depth + 12) >> 8 & 0xFF) == 0x30 ? 65535.0f : 16777215.0f;
      std::memcpy(HostPtr(kDevice + kDevSuperX), &one, 4);
      std::memcpy(HostPtr(kDevice + kDevSuperY), &one, 4);
-@@ -324,6 +400,45 @@ HLE_STDCALL(Direct3D_CreateDevice, 6) {
+@@ -324,6 +419,45 @@ HLE_STDCALL(Direct3D_CreateDevice, 6) {
  
  HLE_STDCALL(D3DDevice_Release, 0) { return 1; }
  
@@ -1057,7 +1076,7 @@ index cb38363..c6fab0a 100644
  // synchronisation, the renderer never runs behind
  
  HLE_STDCALL(D3D_BlockOnResource, 1) {
-@@ -486,7 +601,63 @@ namespace {
+@@ -486,7 +620,63 @@ namespace {
  std::atomic<uint32_t> g_presents{0};
  }  // namespace
  
@@ -1122,7 +1141,7 @@ index cb38363..c6fab0a 100644
      app::SplashFirstFrame();
      // handed over from the previous instance: the window opens on the second frame, the first picture with
      // anything drawn over it right after
-@@ -525,6 +696,7 @@ HLE_STDCALL(D3DDevice_Swap, 1) {
+@@ -525,6 +715,7 @@ HLE_STDCALL(D3DDevice_Swap, 1) {
      SetDev(kDevSwapCount, n);
      return n;
  }
@@ -1130,7 +1149,7 @@ index cb38363..c6fab0a 100644
  
  HLE_STDCALL(D3DDevice_Clear, 6) {
      std::lock_guard<std::recursive_mutex> lock(g_lock);
-@@ -572,12 +744,12 @@ HLE_FASTCALL(D3DDevice_SetRenderState_Simple, 0) {
+@@ -572,12 +763,12 @@ HLE_FASTCALL(D3DDevice_SetRenderState_Simple, 0) {
  
  HLE_STDCALL(D3DDevice_SetRenderStateNotInline, 2) {
      uint32_t rs = a[0], v = a[1];
@@ -1146,7 +1165,7 @@ index cb38363..c6fab0a 100644
      }
      return 0;
  }
-@@ -637,7 +809,8 @@ HLE_STDCALL(D3DDevice_SetTextureState_ColorKeyColor, 2) {
+@@ -637,7 +828,8 @@ HLE_STDCALL(D3DDevice_SetTextureState_ColorKeyColor, 2) {
  HLE_STDCALL(D3DDevice_SetTextureStageStateNotInline, 3) {
      uint32_t stage = a[0] & 3, type = a[1], v = a[2];
      if (type < gpu::kTssCount) {
@@ -1156,7 +1175,7 @@ index cb38363..c6fab0a 100644
          W32(kTextureState + (stage * kStageStates + type) * 4, v);
      }
      return 0;
-@@ -803,6 +976,8 @@ HLE_STDCALL(D3DDevice_SetVertexShader, 1) {
+@@ -803,6 +995,8 @@ HLE_STDCALL(D3DDevice_SetVertexShader, 1) {
      std::lock_guard<std::recursive_mutex> lock(g_lock);
      uint32_t h = a[0];
      g_state.vs_handle = h;
@@ -1165,7 +1184,7 @@ index cb38363..c6fab0a 100644
      g_state.vs = nullptr;
      if (h & 1) {
          auto it = g_vs.find(h);
-@@ -876,6 +1051,8 @@ HLE_STDCALL(D3DDevice_DeletePixelShader, 1) {
+@@ -876,6 +1070,8 @@ HLE_STDCALL(D3DDevice_DeletePixelShader, 1) {
  
  HLE_STDCALL(D3DDevice_SetPixelShader, 1) {
      std::lock_guard<std::recursive_mutex> lock(g_lock);
@@ -1174,7 +1193,7 @@ index cb38363..c6fab0a 100644
      g_state.ps = nullptr;
      if (!a[0]) return 0;
      auto it = g_ps.find(a[0]);
-@@ -929,10 +1106,16 @@ HLE_STDCALL(D3DDevice_SetPixelShaderConstant, 3) {
+@@ -929,10 +1125,16 @@ HLE_STDCALL(D3DDevice_SetPixelShaderConstant, 3) {
  
  // drawing
  
@@ -1191,7 +1210,7 @@ index cb38363..c6fab0a 100644
      if (g_backend) g_backend->Draw(g_state, a[0], a[1], a[2], nullptr);
      return 0;
  }
-@@ -942,6 +1125,9 @@ HLE_STDCALL(D3DDevice_DrawIndexedVertices, 3) {
+@@ -942,6 +1144,9 @@ HLE_STDCALL(D3DDevice_DrawIndexedVertices, 3) {
      Walk(Dev(kDevPush));
      SyncDeferred();
      const uint8_t* indices = a[2] ? static_cast<const uint8_t*>(HostPtr(a[2])) : nullptr;
@@ -1201,7 +1220,7 @@ index cb38363..c6fab0a 100644
      if (g_backend) g_backend->Draw(g_state, a[0], 0, a[1], indices);
      return 0;
  }
-@@ -983,6 +1169,118 @@ void DrawUp(uint32_t prim, uint32_t count, const void* vertices, uint32_t stride
+@@ -983,6 +1188,118 @@ void DrawUp(uint32_t prim, uint32_t count, const void* vertices, uint32_t stride
      g_state.streams[0] = stream;
  }
  
@@ -1557,3 +1576,61 @@ index 0000000..24adf3e
 +EffectsImage_Skip0    = 0x804   # 0x1C93A5 adds this dword count
 +EffectsImage_Skip1    = 0x80C   # 0x1C939F loads this dword count
 +EffectsImage_Desc     = 0x818   # 0x1C93AD: descriptor at image + 0x818 + (Skip0 + Skip1) * 4
+diff --git a/xdk/4134/layout.toml b/xdk/4134/layout.toml
+new file mode 100644
+index 0000000..a008cce
+--- /dev/null
++++ b/xdk/4134/layout.toml
+@@ -0,0 +1,52 @@
++# XDK 4134 library data layouts the runtime reads or writes. Each value is proven by the Dead or Alive 3 (Europe)
++# default.xbe code at the address given.
++[layout]
++# D3D8 CDevice, the static device D3D__pDevice points at (0x1EBCE0 in DOA3 Europe)
++CDevice_Push          = 0x0     # D3DDevice_SetTexture 0x1DE002 reads it, compares with +4, calls MakeSpace 0x1E3510
++CDevice_PushThreshold = 0x4     # D3DDevice_SetTexture 0x1DE004 compares the push pointer with it
++CDevice_Flags         = 0x8     # Direct3D_CreateDevice 0x1E1F5E ors BehaviorFlags & 0x10 into it, D3DDevice_Swap 0x1E1E25 tests 0x4000
++CDevice_BaseVertex    = 0x1C    # D3DDevice_SetIndices 0x1DE219 stores BaseVertexIndex
++CDevice_Time          = 0x30    # D3D_SetFence 0x1E320D pushes it as the fence value, SetTexture 0x1DDFD3 stamps resources with it
++CDevice_PixelShader   = 0x370   # D3DDevice_SetPixelShader 0x1E1FD4 stores the handle
++CDevice_VertexShader  = 0x380   # D3DDevice_SetVertexShader 0x1E0CB8 stores the shader object
++CDevice_VertexShaderHandle = 0x384 # D3DDevice_SetVertexShader 0x1E0CBE stores the handle
++CDevice_IndexBuffer   = 0x38C   # D3DDevice_SetIndices 0x1DE1EA reads the old one, 0x1DE212 stores the new one
++CDevice_ZScale        = 0x44C   # D3D_UpdateProjectionViewportTransform 0x1DE8F6 scales the Z range by it
++CDevice_SuperSampleX  = 0x454   # D3D_UpdateProjectionViewportTransform 0x1DE8A6 scales the viewport width by it
++CDevice_SuperSampleY  = 0x458   # D3D_UpdateProjectionViewportTransform 0x1DE8CC scales the viewport height by it
++CDevice_BackBufferScale = 0x464 # CDevice_InitializeFrameBuffers 0x1E3A00 stores the X scale as a float, the Y scale at +4
++CDevice_Transforms    = 0x750   # D3DDevice_SetTransform 0x1DCD46 copies 16 dwords to +0x750 + type * 64
++CDevice_Viewport      = 0x9D0   # D3DDevice_SetViewport 0x1DDC7B to 0x1DDC9F stores X, Y, Width, Height, MinZ, MaxZ
++CDevice_ScreenSpaceOffset = 0x9E8 # D3DDevice_SetScreenSpaceOffset 0x1DE693 stores x + 0.53125, 0x1DE6A3 y + 0.53125 at +4
++CDevice_Textures      = 0xA78   # D3DDevice_SetTexture 0x1DDFC0 reads, 0x1DDFF9 stores [stage]
++CDevice_Palettes      = 0xA88   # D3DDevice_SetPalette 0x1DE13D reads, 0x1DE175 stores [stage]
++CDevice_RenderTarget  = 0x2070  # D3DDevice_GetRenderTarget 0x1DDB35 returns it
++CDevice_Depth         = 0x2074  # D3DDevice_GetDepthStencilSurface 0x1DDB55 returns it
++CDevice_BackBuffer    = 0x207C  # D3DDevice_GetBackBuffer 0x1DD76D returns [index] of the three frame buffers from here, 0 for index 0
++CDevice_FrontBuffer   = 0x2080  # D3DDevice_GetBackBuffer 0x1DD75F: index -1 is the second one
++CDevice_AutoDepth     = 0x2088  # CDevice_InitializeFrameBuffers 0x1E3A00 stores the depth buffer
++CDevice_VBlankCallback = 0x242C # the vertical blank handler 0x1E54B2 calls [miniport + 0x1C4] with a D3DVBLANKDATA, the miniport is at +0x2268 (D3DDevice_SetGammaRamp 0x1DCCA5)
++CDevice_VBlankEvent   = 0x2430  # D3DDevice_BlockUntilVerticalBlank 0x1DCFB7 waits on it, the handler 0x1E54A5 sets it
++CDevice_VBlankCount   = 0x245C  # the vertical blank handler 0x1E542F increments miniport + 0x1F4
++CDevice_GammaRamps    = 0x247C  # D3DDevice_SetGammaRamp 0x1DCCC0 copies to miniport + 0x214 + index * 0x300
++CDevice_GammaPending  = 0x2A7C  # D3DDevice_SetGammaRamp 0x1DCCEE sets [miniport + 0x814 + index * 4]
++CDevice_SwapCount     = 0x2ABC  # D3DDevice_Swap 0x1E1E56 increments it, 0x1E1EB6 returns it
++CDevice_Size          = 0x2AE0  # D3D__pDevice follows the device at 0x1EE7C0
++# D3D8 globals
++DirtyFlags_Texture    = 0x4800  # D3DDevice_SetTexture 0x1DE035 ors it into D3D__DirtyFlags
++TextureState_Stage    = 32      # D3DDevice_SetTextureStageStateNotInline 0x1DF14B: [stage * 32 + type] dwords
++Stream_Size           = 12      # D3DDevice_SetStreamSource 0x1E08AA indexes the stream table by n * 12
++Stream_Stride         = 0x0     # D3DDevice_SetStreamSource 0x1E08F2 stores Stride
++Stream_Buffer         = 0x8     # D3DDevice_SetStreamSource 0x1E08F8 stores the vertex buffer
++PixelShader_Definition = 0x8    # D3DDevice_SetPixelShader 0x1E203B reads the definition pointer
++# render state numbering: simple 0-81, deferred 82-116, complex 117-145 (D3DDevice_SetRenderStateNotInline 0x1DE825
++# and 0x1DE849, the complex setter table 0x1EA404; XbSymbolDatabase's D3DRS addresses give the complex order)
++RenderStates          = 4134
++# XAPI XPP device type record
++XPP_Current           = 0x0     # XGetDevices 0x211EC8 returns it
++XPP_Changed           = 0x4     # XGetDevices 0x211ECA clears it, XGetDeviceChanges 0x211EE8 tests it
++XPP_Previous          = 0x8     # XGetDevices 0x211ED0 copies Current into it
++# DSOUND 4134 effects image, parsed at 0x1F4185 (reached from CDirectSound_DownloadEffectsImage 0x1F1E02)
++EffectsImage_Skip0    = 0x804   # 0x1F418B adds this dword count
++EffectsImage_Skip1    = 0x80C   # 0x1F4185 loads this dword count
++EffectsImage_Desc     = 0x818   # 0x1F4194: descriptor at image + 0x818 + (Skip0 + Skip1) * 4

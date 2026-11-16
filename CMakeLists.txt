@@ -22,18 +22,19 @@ endif()
 include(${SDK}/cmake/XbeRecomp.cmake)
 
 file(GLOB XBE_HOST_SOURCES CONFIGURE_DEPENDS src/*/*.cpp)
-list(FILTER XBE_HOST_SOURCES EXCLUDE REGEX "/src/game/")
+list(FILTER XBE_HOST_SOURCES EXCLUDE REGEX "/src/game(_eu)?/")
 
-# partitions as xbe_symbols wrote them into config/game.toml
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS config/game.toml)
-if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/config/game.toml)
-    file(STRINGS config/game.toml GAME_PARTITIONS REGEX "^partitions *=")
-    string(REGEX MATCH "[0-9]+" GAME_PARTITIONS "${GAME_PARTITIONS}")
-endif()
-# no config yet: build.bat writes it with xbe_symbols, the change reconfigures
-if(NOT GAME_PARTITIONS)
-    set(GAME_PARTITIONS 8)
-endif()
-
-# target name = GAME_EXE in build.bat, xbe = GAME_XBE
-add_xbe_image(DOA3 default.xbe game.toml ${GAME_PARTITIONS} game)
+# One executable per release of the game, each from its own default.xbe: assets (USA) and assets_eu (Europe).
+# A release whose xbe is not there is left out. Arguments: target, assets folder, config, hooks folder (= the
+# config's out folder under generated).
+function(add_release target assets config game_dir)
+    if(NOT EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/${assets}/default.xbe)
+        return()
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS config/${config})
+    file(STRINGS config/${config} partitions REGEX "^partitions *=")
+    string(REGEX MATCH "[0-9]+" partitions "${partitions}")
+    add_xbe_image(${target} ../${assets}/default.xbe ${config} ${partitions} ${game_dir})
+endfunction()
+add_release(DOA3 assets game.toml game)
+add_release(DOA3EU assets_eu game_eu.toml game_eu)

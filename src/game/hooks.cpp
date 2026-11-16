@@ -20,6 +20,7 @@
 #include "app/app.h"
 
 #include "common/cheats.h"
+#include "common/health_cheats.h"
 #include "xdk/hle.h"
 
 // CRI ADX error report (format, ...): formats the message into 0xC03220, then calls the title's error callback
@@ -61,31 +62,9 @@ X86_FUNC(sub_0004ED10) {
     kernel::CallGuest(ctx, kSetZBias, {0});
 }
 
-// Player n's health (int16, 300 when full) is at 0x484C68 + n * 0x68. The health cheats run once a frame:
-//   one_hit_ko      player 2 is down to 1 point, so the next hit wins the round (F5 toggles it while playing)
-//   full_health     player 1 keeps the health the round started with
+// Player n's health is at 0x484C68 + n * 0x68 (common/health_cheats.h)
 namespace {
 constexpr uint32_t kPlayerHealth = 0x484C68, kPlayerStride = 0x68;
-int16_t& Health(int player) { return *static_cast<int16_t*>(kernel::HostPtr(kPlayerHealth + player * kPlayerStride)); }
-
-void HealthCheats() {
-    static bool ko = cheats::one_hit_ko, f5_down = false;
-    bool f5 = (GetAsyncKeyState(VK_F5) & 0x8000) && GetForegroundWindow() == static_cast<HWND>(app::Window());
-    if (f5 && !f5_down && cheats::one_hit_ko) {
-        ko = !ko;
-        LOGI("cheats: one hit KO %s", ko ? "on" : "off");
-    }
-    f5_down = f5;
-    if (ko && Health(1) > 1) Health(1) = 1;
-    if (cheats::full_health) {
-        // the highest health seen since the last round start (when health goes back up to full)
-        static int16_t full = 0, last = 0;
-        int16_t hp = Health(0);
-        if (hp > last || hp > full) full = hp;
-        if (hp > 0 && hp < full) Health(0) = full;
-        last = Health(0);
-    }
-}
 }  // namespace
 
 // End of a frame (Present, 0x153EF0). The Ein cheat sets the save's unlock flag at 0x488837 every frame, so it holds
@@ -96,7 +75,7 @@ X86_EXTERN_FUNC(__imp__sub_00153EF0);
 X86_FUNC(sub_00153EF0) {
     constexpr uint32_t kEinUnlocked = 0x488837;
     if (cheats::unlock_ein) *static_cast<uint8_t*>(kernel::HostPtr(kEinUnlocked)) = 1;
-    HealthCheats();
+    cheats::Health(kPlayerHealth, kPlayerStride);
     OmegaStageNotes();
     __imp__sub_00153EF0(ctx, base);
 }

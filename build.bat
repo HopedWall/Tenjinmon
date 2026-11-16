@@ -15,7 +15,8 @@ set "VSINST=%PF86%\Microsoft Visual Studio\Installer"
 set "VSWHERE=%VSINST%\vswhere.exe"
 set "OUT=%CD%\out\build\release"
 
-if not exist assets\%GAME_XBE% goto :nogame
+rem the game: the USA release in assets (DOA3.exe), the European one in assets_eu (DOA3EU.exe), or both
+if not exist assets\%GAME_XBE% if not exist assets_eu\%GAME_XBE% goto :nogame
 
 rem the SDK: cloned and patched by tools\setup_sdk.cmd on the first build
 if not exist sdk\cmake\XbeRecomp.cmake (
@@ -50,27 +51,23 @@ for /f "tokens=*" %%v in ('clang++ --version ^| findstr /i version') do echo    
 rem symbols
 echo [2/3] XDK symbols
 cmake --preset release >nul || goto :fail
-findstr /b /l /c:"[symbols]" config\game.toml >nul 2>nul && echo       config\game.toml already written && goto :game
-cmake --build out\build\release --target xbe_symbols >nul || goto :fail
-rem the configure step wrote where the SDK is
-if not exist out\build\release\sdk_dir.txt echo       out\build\release\sdk_dir.txt was not written, update the SDK. && goto :fail
-set /p SDK=<out\build\release\sdk_dir.txt
-if not exist config mkdir config
-"%OUT%\xbe_symbols.exe" assets\%GAME_XBE% "%SDK%\xdk" --out config\game.toml || goto :fail
+echo       config\game.toml and config\game_eu.toml, as tools\make_config.py wrote them
 
 rem game
-:game
 echo [3/3] Game code
 echo       first build recompiles %GAME_XBE%, expect 30 to 90 minutes ...
 cmake --build out\build\release || goto :fail
 
 echo.
 echo   %GAME_TITLE% built.
-echo   out\build\release\%GAME_EXE%.exe
+if exist assets\%GAME_XBE% echo   out\build\release\%GAME_EXE%.exe (USA)
+if exist assets_eu\%GAME_XBE% echo   out\build\release\%GAME_EXE%EU.exe (Europe)
 echo.
 if defined CI exit /b 0
+set "PLAY=%GAME_EXE%"
+if not exist assets\%GAME_XBE% set "PLAY=%GAME_EXE%EU"
 choice /c YN /n /m "  Play now? [Y/N] "
-if not errorlevel 2 (start "" /d "%OUT%" "%OUT%\%GAME_EXE%.exe") else (pause)
+if not errorlevel 2 (start "" /d "%OUT%" "%OUT%\%PLAY%.exe") else (pause)
 exit /b 0
 
 rem helpers
@@ -102,9 +99,10 @@ echo         git                      -  https://git-scm.com/download/win
 goto :fail
 
 :nogame
-echo   Put the full game files in the assets folder first:
-echo     %CD%\assets
-echo   It needs %GAME_XBE% with the game's folders beside it.
+echo   Put the full game files in a folder here first:
+echo     %CD%\assets      for the USA release
+echo     %CD%\assets_eu   for the European release
+echo   It needs %GAME_XBE% with the game's other files beside it.
 goto :fail
 
 :fail
