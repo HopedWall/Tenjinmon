@@ -20,6 +20,7 @@
 #include "app/app.h"
 
 #include "common/cheats.h"
+#include "common/costume_cheat.h"
 #include "common/health_cheats.h"
 #include "xdk/hle.h"
 
@@ -76,6 +77,7 @@ X86_FUNC(sub_00153EF0) {
     constexpr uint32_t kEinUnlocked = 0x488837;
     if (cheats::unlock_ein) *static_cast<uint8_t*>(kernel::HostPtr(kEinUnlocked)) = 1;
     cheats::Health(kPlayerHealth, kPlayerStride);
+    cheats::UnlockCostumes(0x309CB8, 0x487806, 0x36806C);  // the tables the costume functions below use
     OmegaStageNotes();
     __imp__sub_00153EF0(ctx, base);
 }

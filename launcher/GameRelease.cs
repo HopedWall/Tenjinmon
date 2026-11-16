@@ -8,7 +8,9 @@ public sealed record GameRelease(string Name, uint TitleId, string Executable, s
 {
     public static readonly GameRelease Usa = new("USA", 0x54430001, "DOA3.exe", "assets");
     public static readonly GameRelease Europe = new("Europe", 0x4D53002D, "DOA3EU.exe", "assets_eu");
-    public static readonly GameRelease[] All = { Usa, Europe };
+    /// <summary>The DOA3++ mod: its executable is a modified Japanese one, hence the Japanese title ID.</summary>
+    public static readonly GameRelease Plus = new("DOA3++ mod", 0x54430000, "DOA3PP.exe", "assets_pp");
+    public static readonly GameRelease[] All = { Usa, Europe, Plus };
 
     /// <summary>The game's folder in the hard disk's TDATA and UDATA.</summary>
     public string TitleFolder => TitleId.ToString("x8");

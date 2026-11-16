@@ -88,6 +88,32 @@ GAMES = {
             'DSound_StreamVtable': 0,                 # the image has no DirectSound streams
             'DSound_StreamVtable2': 0,
         }),
+    # DOA3++ (a mod of the Japanese release's executable, built six days before the European one with the same 4134
+    # libraries): the European release's addresses, found again at the same place in the same library code
+    'pp': dict(
+        release='DOA3++', assets='assets_pp', title=0x54430000, entry=0x18CB89, xdk=4134, out='game_pp',
+        config='game_pp.toml', older=OLDER,
+        extra={
+            'D3D_InternalAddRef': 0x1E0830,
+            'D3D_InternalRelease': 0x1E0930,
+            'D3D_InitDefaultState': 0x1E2EE0,
+            '_CIacos': 0x1B8ACC, '_CIasin': 0x1CA540,
+            'crt_acos': 0x1B8AE9, 'crt_asin': 0x1CA55D, 'crt_pow': 0x1B80CC, 'crt_sqrt': 0x1B8005, 'crt_tan': 0x1B7B9D,
+        },
+        data={
+            'D3D_Device': 0x1EB3A0,
+            'D3D_pDevice': 0x1EDE80,
+            'D3D_DirtyFlags': 0x1EAD68,
+            'D3D_IndexData': 0x1EAD64,
+            'D3D_DeferredTextureState': 0x1EAD70,
+            'D3D_RenderState': 0x1EAF70,
+            'D3D_SimpleRenderStateEncode': 0x250D80,
+            'D3D_Streams': 0x1EB1B8,
+            'XPP_GamepadType': 0x210800,
+            'XPP_MemoryUnitType': 0x210780,
+            'DSound_StreamVtable': 0,
+            'DSound_StreamVtable2': 0,
+        }),
 }
 
 

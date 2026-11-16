@@ -22,16 +22,20 @@ executable. The launcher starts the one that matches the game it is given.
 |---|---|---|---|---|
 | USA | `54430001` | `5dda6ba2714f377ba89f28d6828f75faace07038` | 3911 (D3D8 3925, DSOUND 3936) | `DOA3.exe` |
 | Europe | `4D53002D` | `2525f85758b22e303e4ca712b8436f744f523d73` | 4134 | `DOA3EU.exe` |
+| DOA3++ mod 1.49 | `54430000` | `5cabdb1f7ee86ccec1400fc8520957ae541b6f77` | 4134 | `DOA3PP.exe` |
 
 The European release is the later one: more costumes, a new opening movie and other changes.
-The two keep separate saves (`hdd\E\TDATA\<title ID>` in the data folder).
+*DOA3++* is a fan mod that replaces three files of the game (`default.xbe`, a modified Japanese
+executable, `loadfile.afs` and the opening movie); the other files come from the European game.
+Every release keeps its own save (`hdd\E\TDATA\<title ID>` in the data folder).
 
 ## Releases
 
 A release (`Tenjinmon-<version>.zip`) holds the launcher (`Tenjinmon.exe`, it needs the
 [.NET 9 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/9.0)), this README and
 the license. Build the game executable from your copy of the game first, then put
-`Tenjinmon.exe` in this folder (it finds `out\build\release\DOA3.exe` and `DOA3EU.exe` on its
+`Tenjinmon.exe` in this folder (it finds the executables in `outuild
+elease` on its
 own) or set *Game executable* in its Game tab. `tools\make_release.ps1` packages a release and
 refuses any other file.
 
@@ -40,6 +44,7 @@ refuses any other file.
 - USA: playable, menus, character select, matches and Story mode up to and including the final
   boss, mostly at 60 FPS, with keyboard / mouse or a controller.
 - Europe: boots, plays the opening and runs menus and matches; less tested than the USA release.
+- DOA3++: runs menus, matches and Story mode; less tested than the USA release.
 - Stage effects (snow, planar shadows, environment maps, the final stage's afterimage) render
   like on the console.
 - Not tested yet: online play and every mode and stage.
@@ -55,7 +60,10 @@ refuses any other file.
   data folder (`Documents\Tenjinmon` by default: the game's settings, the saves in `hdd`,
   logs and captures) and the game executable. It shows which release the game is and starts
   that release's executable.
-  *Install the booster disc's costumes* (USA release only: the European one has them already)
+  *Set up the DOA3++ mod* takes the folder the mod's archive was extracted to, adds the files
+  it lacks from your European game (hard links where it can, so they take no space) and makes
+  that folder the game.
+  *Install the booster disc's costumes* (USA release only: the later ones have them already)
   adds the 25 costumes of the *Dead or Alive 3 Booster Disc* from your copy of it (its disc
   image, or the folder with its files): like the disc's own installer, it copies each
   costume's two files from the disc's `loadfile.afs` into the game's title data
@@ -66,6 +74,8 @@ refuses any other file.
 - **Cheats**: *Unlock Ein*, with an optional backup of the save data first. It sets the
   save's unlock flag (`0x488837`), the one the game sets when Hayate's ranking name is
   EIN; the game keeps it in the save from then on.
+  *Unlock all costumes* keeps every character's count of unlocked costumes (in the save too)
+  at the character's maximum; the booster disc's costumes are separate files and stay as they are.
   *Opponent goes down in one hit* keeps player 2's health at 1 (the quick way to the final
   boss of Story mode; F5 toggles it while playing) and *Player 1 always at full health* restores
   player 1's health after every hit. Player n's health is the int16 at `0x484C68 + n * 0x68`.
@@ -74,9 +84,8 @@ refuses any other file.
   they work only there. *Fight on Omega's stage* makes every fight use that stage (stage 73).
   *Alternative styles as separate costumes* turns every style of a costume (hair and the like, X and Y
   on the select screen) into a costume of its own.
-  The addresses above are the USA release's. On the European release, whose game code inlines
-  the functions two of the cheats hook, *Fight on Omega's stage* changes only the first fight of
-  a mode and *Alternative styles as separate costumes* does nothing.
+  The addresses above are the USA release's; the European release and DOA3++ have the same
+  cheats at their own addresses (`src/common/hooks_4134.h`).
 - **Advanced**: detailed log (on by default; `logs` keeps the last three runs as `doa3.log`,
   `doa3.1.log` and `doa3.2.log`) and F3 frame captures for bug reports, extra options and the
   command line used.
@@ -101,25 +110,27 @@ the game during the build.
 ### Setup
 
 1. Put the game files (`default.xbe` with the `.afs` and `.sfd` files beside it) in the
-   `assets` folder for the USA release, in `assets_eu` for the European one. Both can be there.
+   `assets` folder for the USA release, in `assets_eu` for the European one, in `assets_pp` for
+   DOA3++ (the mod's three files, with the European game's other files). Any of them can be there.
 2. Run `build.bat`. The first build clones and patches the SDK
    (`tools\setup_sdk.cmd`), recompiles each `default.xbe` it finds and builds
-   `out\build\release\DOA3.exe` (USA) and `DOA3EU.exe` (Europe).
+   `out\build\release\DOA3.exe` (USA), `DOA3EU.exe` (Europe) and `DOA3PP.exe` (DOA3++).
 
 ### How the port is put together
 
 | Path | What it is |
 |---|---|
-| `config/game.toml`, `config/game_eu.toml` | Recompiler input for each release: code sections and the addresses of the XDK functions and data the runtime replaces. |
+| `config/game.toml`, `game_eu.toml`, `game_pp.toml` | Recompiler input for each release: code sections and the addresses of the XDK functions and data the runtime replaces. |
 | `tools/make_config.py` | Writes those configs from an [XbSymbolDatabase](https://github.com/Cxbx-Reloaded/XbSymbolDatabase) scan of each `default.xbe`; the SDK has no signatures for these early XDKs. |
 | `patches/xboxxberecomp-99078b1.patch` | Changes to the SDK: XDK 3925 and 4134 support (render state, texture stage state and texture op numbering, older D3D8 entry points, point sprites), XAPI fibers, kernel fixes, a single core scheduling mode and debugging aids. |
 | `src/common/game_info.cpp` | Game settings for the runtime; puts the game's threads on one host core with their priorities, which the CRI ADX middleware relies on. |
 | `src/common/controls.cpp` | Controller remapping and keyboard / mouse buttons from the `padbind_*` and `keybind_*` settings the launcher writes. |
-| `src/game/hooks.cpp`, `src/game_eu/hooks.cpp` | Each release's hooks: ADX error logging, the depth bias for planar shadows and the cheats. |
+| `src/game/hooks.cpp` | The USA release's hooks: ADX error logging, the depth bias for planar shadows and the cheats. |
+| `src/common/hooks_4134.h`, `src/game_eu/hooks.cpp`, `src/game_pp/hooks.cpp` | The same for the European release and DOA3++, whose game code is nearly the same: one set of hooks, and each image's addresses. |
 
 Every layout value the runtime needs from the XDK libraries is listed, with the instruction
 that proves it, in the SDK patch's `xdk/3925/layout.toml` (USA) and `xdk/4134/layout.toml`
-(Europe).
+(Europe and DOA3++).
 
 ### Debugging
 

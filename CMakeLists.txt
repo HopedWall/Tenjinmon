@@ -22,9 +22,10 @@ endif()
 include(${SDK}/cmake/XbeRecomp.cmake)
 
 file(GLOB XBE_HOST_SOURCES CONFIGURE_DEPENDS src/*/*.cpp)
-list(FILTER XBE_HOST_SOURCES EXCLUDE REGEX "/src/game(_eu)?/")
+list(FILTER XBE_HOST_SOURCES EXCLUDE REGEX "/src/game(_eu|_pp)?/")
 
-# One executable per release of the game, each from its own default.xbe: assets (USA) and assets_eu (Europe).
+# One executable per release of the game, each from its own default.xbe: assets (USA), assets_eu (Europe) and
+# assets_pp (the DOA3++ mod).
 # A release whose xbe is not there is left out. Arguments: target, assets folder, config, hooks folder (= the
 # config's out folder under generated).
 function(add_release target assets config game_dir)
@@ -38,3 +39,4 @@ function(add_release target assets config game_dir)
 endfunction()
 add_release(DOA3 assets game.toml game)
 add_release(DOA3EU assets_eu game_eu.toml game_eu)
+add_release(DOA3PP assets_pp game_pp.toml game_pp)

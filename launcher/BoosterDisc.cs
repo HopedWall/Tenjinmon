@@ -81,8 +81,17 @@ public static class BoosterDisc
         }
     }
 
-    /// <summary>The files in the root folder of an Xbox disc image (XDVDFS).</summary>
+    /// <summary>A file in the root folder of an Xbox disc image, by name.</summary>
     internal static Func<string, DiscFile> OpenImage(string path, List<Stream> streams)
+    {
+        Dictionary<string, DiscFile> files = ReadImage(path, streams);
+        return name => files.TryGetValue(name, out DiscFile? file)
+            ? file
+            : throw new InvalidDataException($"{name} is not on the disc.");
+    }
+
+    /// <summary>The files in the root folder of an Xbox disc image (XDVDFS).</summary>
+    internal static Dictionary<string, DiscFile> ReadImage(string path, List<Stream> streams)
     {
         var image = File.OpenRead(path);
         streams.Add(image);
@@ -120,9 +129,7 @@ public static class BoosterDisc
             if (right != 0) Walk(right * 4u);
         }
         Walk(0);
-        return name => files.TryGetValue(name, out DiscFile? file)
-            ? file
-            : throw new InvalidDataException($"{name} is not on the disc.");
+        return files;
     }
 
     /// <summary>An Xbox executable, read by virtual address.</summary>

@@ -15,8 +15,9 @@ set "VSINST=%PF86%\Microsoft Visual Studio\Installer"
 set "VSWHERE=%VSINST%\vswhere.exe"
 set "OUT=%CD%\out\build\release"
 
-rem the game: the USA release in assets (DOA3.exe), the European one in assets_eu (DOA3EU.exe), or both
-if not exist assets\%GAME_XBE% if not exist assets_eu\%GAME_XBE% goto :nogame
+rem the game: the USA release in assets (DOA3.exe), the European one in assets_eu (DOA3EU.exe), the DOA3++ mod in
+rem assets_pp (DOA3PP.exe), or several of them
+if not exist assets\%GAME_XBE% if not exist assets_eu\%GAME_XBE% if not exist assets_pp\%GAME_XBE% goto :nogame
 
 rem the SDK: cloned and patched by tools\setup_sdk.cmd on the first build
 if not exist sdk\cmake\XbeRecomp.cmake (
@@ -51,7 +52,7 @@ for /f "tokens=*" %%v in ('clang++ --version ^| findstr /i version') do echo    
 rem symbols
 echo [2/3] XDK symbols
 cmake --preset release >nul || goto :fail
-echo       config\game.toml and config\game_eu.toml, as tools\make_config.py wrote them
+echo       config\game.toml, game_eu.toml and game_pp.toml, as tools\make_config.py wrote them
 
 rem game
 echo [3/3] Game code
@@ -62,10 +63,12 @@ echo.
 echo   %GAME_TITLE% built.
 if exist assets\%GAME_XBE% echo   out\build\release\%GAME_EXE%.exe (USA)
 if exist assets_eu\%GAME_XBE% echo   out\build\release\%GAME_EXE%EU.exe (Europe)
+if exist assets_pp\%GAME_XBE% echo   out\build\release\%GAME_EXE%PP.exe (DOA3++)
 echo.
 if defined CI exit /b 0
 set "PLAY=%GAME_EXE%"
 if not exist assets\%GAME_XBE% set "PLAY=%GAME_EXE%EU"
+if not exist assets\%GAME_XBE% if not exist assets_eu\%GAME_XBE% set "PLAY=%GAME_EXE%PP"
 choice /c YN /n /m "  Play now? [Y/N] "
 if not errorlevel 2 (start "" /d "%OUT%" "%OUT%\%PLAY%.exe") else (pause)
 exit /b 0
@@ -102,6 +105,7 @@ goto :fail
 echo   Put the full game files in a folder here first:
 echo     %CD%\assets      for the USA release
 echo     %CD%\assets_eu   for the European release
+echo     %CD%\assets_pp   for the DOA3++ mod (its files, with the European game's other files)
 echo   It needs %GAME_XBE% with the game's other files beside it.
 goto :fail
 

@@ -77,6 +77,7 @@ public sealed class MainForm : Form
     private readonly CheckBox _styleCostumes = new() { Text = "Alternative styles as separate costumes", AutoSize = true };
     private readonly Label _releaseLabel = new() { AutoSize = true };
     private readonly Button _booster = new() { Text = "Install the booster disc's costumes...", AutoSize = true };
+    private readonly CheckBox _unlockCostumes = new() { Text = "Unlock all costumes", AutoSize = true };
     private readonly CheckBox _backupSave = new() { Text = "Back up the save data before launching with cheats", AutoSize = true };
 
     // Advanced
@@ -294,7 +295,15 @@ public sealed class MainForm : Form
         AddRow(grid, null, Note(
             "For the USA release: adds the 25 costumes of the Dead or Alive 3 booster disc from your copy of it " +
             "(its disc image, or default.xbe in the folder with its files). They follow each character's own " +
-            "costumes. The European release has them already."));
+            "costumes. The European release and DOA3++ have them already."));
+
+        var mod = new Button { Text = "Set up the DOA3++ mod...", AutoSize = true };
+        mod.Click += async (_, _) => await SetUpPlusMod();
+        AddRow(grid, "", mod);
+        AddRow(grid, null, Note(
+            "DOA3++ replaces three files of the game. Extract its archive to a folder, then choose its " +
+            "default.xbe here: the other files are added to that folder from your European game and the " +
+            "folder becomes the game. It has its own executable (DOA3PP.exe) and its own save."));
 
         UpdateRelease();
         page.Controls.Add(grid);
@@ -310,11 +319,14 @@ public sealed class MainForm : Form
         AddRow(grid, null, Note(
             "Makes Ein selectable in every mode but Story, as entering EIN as Hayate's name in the Survival " +
             "or Time Attack ranking does."));
+        AddRow(grid, null, _unlockCostumes);
+        AddRow(grid, null, Note(
+            "Every costume of every character is selectable, as after clearing the modes that unlock them."));
         AddRow(grid, null, _backupSave);
         AddRow(grid, null, Note(
-            "The game writes the unlock into the save the next time it saves, so it becomes permanent: " +
-            "turning the cheat off later does not lock Ein again. The backup (a copy of the save data) " +
-            "lets you go back."));
+            "The game writes these two unlocks into the save the next time it saves, so they become " +
+            "permanent: turning a cheat off later does not lock anything again. The backup (a copy of the " +
+            "save data) lets you go back."));
         var openBackups = new LinkLabel { Text = "Open backup folder", AutoSize = true };
         openBackups.LinkClicked += (_, _) => OpenFolder(BackupRoot());
         AddRow(grid, null, openBackups);
@@ -335,9 +347,6 @@ public sealed class MainForm : Form
         AddRow(grid, null, Note(
             "The styles of a costume (hair and the like, X and Y on the select screen) each become a costume of " +
             "their own, so the costume choice and the random pick go through all of them."));
-        AddRow(grid, null, Note(
-            "On the European release, Omega's stage is forced for the first fight of a mode only and the " +
-            "styles option does nothing."));
 
         page.Controls.Add(grid);
         return page;
@@ -398,6 +407,7 @@ public sealed class MainForm : Form
             _playGenra.Checked = s.PlayGenra;
             _omegaStage.Checked = s.OmegaStage;
             _styleCostumes.Checked = s.StyleCostumes;
+            _unlockCostumes.Checked = s.UnlockCostumes;
             _backupSave.Checked = s.BackupSaveBeforeCheats;
 
             _debugLog.Checked = s.DebugLog;
@@ -433,6 +443,7 @@ public sealed class MainForm : Form
         s.PlayGenra = _playGenra.Checked;
         s.OmegaStage = _omegaStage.Checked;
         s.StyleCostumes = _styleCostumes.Checked;
+        s.UnlockCostumes = _unlockCostumes.Checked;
         s.BackupSaveBeforeCheats = _backupSave.Checked;
 
         s.DebugLog = _debugLog.Checked;
@@ -560,7 +571,68 @@ public sealed class MainForm : Form
             _releaseLabel.Text = game == null ? "No game set" : "No supported release of the game found there";
             _releaseLabel.ForeColor = SystemColors.GrayText;
         }
-        _booster.Enabled = release != GameRelease.Europe;
+        _booster.Enabled = release == null || release == GameRelease.Usa;
+    }
+
+    /// <summary>
+    /// Completes the folder of the extracted DOA3++ mod with the files of the European game and makes it the game.
+    /// </summary>
+    private async Task SetUpPlusMod()
+    {
+        using var pickMod = new OpenFileDialog
+        {
+            Title = "DOA3++: the default.xbe extracted from the mod's archive",
+            Filter = "default.xbe|default.xbe|All files|*.*",
+        };
+        if (pickMod.ShowDialog(this) != DialogResult.OK) return;
+        string folder = Path.GetDirectoryName(Path.GetFullPath(pickMod.FileName))!;
+        if (GameRelease.Of(folder) != GameRelease.Plus)
+        {
+            MessageBox.Show(this, "That default.xbe is not the DOA3++ mod's.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        // the European game: the one in the Game box, or asked for
+        string current = _gameFolder.Text.Trim();
+        string? europe = current.Length > 0 ? current : DefaultGameFolder();
+        if (GameRelease.Of(europe) != GameRelease.Europe)
+        {
+            using var pickGame = new OpenFileDialog
+            {
+                Title = "Your European Dead or Alive 3: its disc image, or default.xbe in the folder with its files",
+                Filter = "Disc image or default.xbe|*.iso;default.xbe|All files|*.*",
+            };
+            if (pickGame.ShowDialog(this) != DialogResult.OK) return;
+            europe = pickGame.FileName.EndsWith(".iso", StringComparison.OrdinalIgnoreCase)
+                ? pickGame.FileName
+                : Path.GetDirectoryName(Path.GetFullPath(pickGame.FileName));
+            if (GameRelease.Of(europe) != GameRelease.Europe)
+            {
+                MessageBox.Show(this, "That is not the European release of the game.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+        }
+
+        string title = Text;
+        try
+        {
+            Enabled = false;
+            var progress = new Progress<string>(name => Text = $"{title} - copying {name}");
+            int added = await Task.Run(() => ModFolder.Complete(folder, europe!, progress));
+            _gameFolder.Text = folder;
+            MessageBox.Show(this, $"DOA3++ is set up in{System.Environment.NewLine}{folder}{System.Environment.NewLine}" +
+                                  $"({added} files added from the European game). It is now the game.",
+                            title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, e.Message, title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            Text = title;
+            Enabled = true;
+        }
     }
 
     /// <summary>The release of the game set in the Game tab (read from its default.xbe once per path).</summary>
@@ -574,7 +646,8 @@ public sealed class MainForm : Form
     /// <summary>Copies the booster disc's costumes into the game's title data, where the game looks for them.</summary>
     private void InstallBoosterDisc()
     {
-        if (ReleaseOfGame() == GameRelease.Europe) return;  // it has the costumes already, and no place for these
+        GameRelease? release = ReleaseOfGame();
+        if (release != null && release != GameRelease.Usa) return;  // the later releases have the costumes already
         using var dialog = new OpenFileDialog
         {
             Title = "Booster disc: its disc image, or default.xbe in the folder with its files",
@@ -664,7 +737,7 @@ public sealed class MainForm : Form
             return;
         }
 
-        if (_settings.UnlockEin && _settings.BackupSaveBeforeCheats)
+        if ((_settings.UnlockEin || _settings.UnlockCostumes) && _settings.BackupSaveBeforeCheats)
         {
             try
             {

@@ -11,6 +11,8 @@ extern bool play_genra;
 extern bool omega_stage;
 // every style of a costume (X and Y on the select screen) is a costume of its own
 extern bool style_costumes;
+// every costume of every character is unlocked in the save
+extern bool unlock_costumes;
 // player 1 keeps full health
 extern bool full_health;
 }  // namespace cheats
