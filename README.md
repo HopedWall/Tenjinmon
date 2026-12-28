@@ -13,6 +13,28 @@ kernel, Direct3D 8 on a Direct3D 12 renderer and DirectSound on XAudio2.
 > the game. You need your own copy of the game (the files of the original Xbox disc) and you
 > build the game executable from it yourself (see [Building from source](#building-from-source)).
 
+## FAQs
+
+**Is this project AI-assisted?**
+
+Yes, Claude Code was used extensively in the development of this project. I am a professional software developer myself but have not experience in either reverse engineering or game dev in general, so without Claude this wouldn't have been possible. I would have enjoyed writing this myself but it would have taken ages and most probably would never have existed.
+
+**Is this an official port?**
+
+Absolutely not, this a fan project coming from a long time DoA fan. This is 100% free and I do not accept donations. All it costed me was a few afternoons and a Claude Pro subscription. This is NOT endorsed or associated with Koei Tecmo.
+
+**Why this game?**
+
+I have been in love with the DoA series ever since the first Xbox launch. DoA3 now plays quite well with some emulators (e.g. [xbased](https://github.com/crazyriddler/xbased) and [HakuX](https://github.com/rfandango/hakuX)) but I still wanted to create a recomp just for fun.
+
+**Does this recomp support DoA3++?**
+
+Yes it does! You just need to provide the DoA3++ files to the launcher.
+
+**I heard this recomp supports cheats...**
+
+It's mostly time savers for unlocking costumes and characters. Also you can play as Genra/Omega :) (just make sure to also enable "Fight on Omega's stage" if you want to use his spells, since they only work there)
+
 ## Supported releases
 
 Each release of the game is a different executable on the disc, so each gets its own recompiled
